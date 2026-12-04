@@ -351,7 +351,28 @@ export class InstagramProvider implements ChannelProvider {
     };
   }
 
-  async refreshCredentials({ accessToken }: ChannelCredentials): Promise<RefreshedCredentials> {
+  async refreshCredentials(credentials: ChannelCredentials): Promise<RefreshedCredentials> {
+    const { accessToken, instagramLogin } = credentials;
+    if (instagramLogin === 'unified') {
+      const app = this.app;
+      const host = `${FACEBOOK_GRAPH_HOST}/${this.config.env.META_GRAPH_VERSION}`;
+      const result = await this.graph.request<{ access_token: string; expires_in?: number }>({
+        method: 'GET',
+        host,
+        path: '/oauth/access_token',
+        query: {
+          grant_type: 'fb_exchange_token',
+          client_id: app.appId,
+          client_secret: app.appSecret,
+          set_token_expires_in_60_days: 'true',
+          fb_exchange_token: accessToken,
+        },
+      });
+      return {
+        accessToken: result.access_token,
+        tokenExpiresAt: result.expires_in ? new Date(Date.now() + result.expires_in * 1000) : null,
+      };
+    }
     const result = await this.graph.request<{ access_token: string; expires_in?: number }>({
       host: 'https://graph.instagram.com',
       path: '/refresh_access_token',
@@ -368,6 +389,7 @@ export class InstagramProvider implements ChannelProvider {
   async subscribeWebhooks(session: ChannelSession): Promise<void> {
     await this.graph.request({
       method: 'POST',
+      host: this.graph.hostFor(session),
       path: `/${session.externalId}/subscribed_apps`,
       query: { subscribed_fields: WEBHOOK_FIELDS },
       accessToken: session.accessToken,
@@ -428,6 +450,7 @@ export class InstagramProvider implements ChannelProvider {
   async replyToComment(session: ChannelSession, commentId: string, text: string): Promise<void> {
     await this.graph.request({
       method: 'POST',
+      host: this.graph.hostFor(session),
       path: `/${commentId}/replies`,
       body: { message: text.slice(0, LIMITS.publicReplyLength) },
       accessToken: session.accessToken,
@@ -444,6 +467,7 @@ export class InstagramProvider implements ChannelProvider {
         username?: string;
         is_user_follow_business?: boolean;
       }>({
+        host: this.graph.hostFor(session),
         path: `/${encodeURIComponent(userId)}`,
         query: { fields: 'username,is_user_follow_business' },
         accessToken: session.accessToken,
@@ -468,6 +492,7 @@ export class InstagramProvider implements ChannelProvider {
   ) {
     const result = await this.graph.request<{ message_id?: string }>({
       method: 'POST',
+      host: this.graph.hostFor(session),
       path: `/${session.externalId}/messages`,
       body: { recipient, message: toPlatformMessage(message) },
       accessToken: session.accessToken,
@@ -479,6 +504,7 @@ export class InstagramProvider implements ChannelProvider {
 
   async listMedia(session: ChannelSession, limit: number): Promise<MediaDto[]> {
     const page = await this.graph.request<{ data?: GraphMedia[] }>({
+      host: this.graph.hostFor(session),
       path: `/${session.externalId}/media`,
       query: { fields: MEDIA_FIELDS, limit: String(Math.min(Math.max(limit, 1), 100)) },
       accessToken: session.accessToken,
@@ -489,6 +515,7 @@ export class InstagramProvider implements ChannelProvider {
   async getMedia(session: ChannelSession, mediaId: string): Promise<MediaDto | null> {
     try {
       const media = await this.graph.request<GraphMedia>({
+        host: this.graph.hostFor(session),
         path: `/${encodeURIComponent(mediaId)}`,
         query: { fields: MEDIA_FIELDS },
         accessToken: session.accessToken,
@@ -502,6 +529,7 @@ export class InstagramProvider implements ChannelProvider {
 
   async listConversations(session: ChannelSession): Promise<ConversationDto[]> {
     const page = await this.graph.request<{ data?: GraphConversation[] }>({
+      host: this.graph.hostFor(session),
       path: `/${session.externalId}/conversations`,
       query: {
         platform: 'instagram',
@@ -525,6 +553,7 @@ export class InstagramProvider implements ChannelProvider {
 
   async listMessages(session: ChannelSession, conversationId: string): Promise<MessageDto[]> {
     const conversation = await this.graph.request<{ messages?: { data?: GraphMessage[] } }>({
+      host: this.graph.hostFor(session),
       path: `/${encodeURIComponent(conversationId)}`,
       query: { fields: 'messages{id,created_time,from,message}' },
       accessToken: session.accessToken,

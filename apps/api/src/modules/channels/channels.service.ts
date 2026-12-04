@@ -76,12 +76,13 @@ export class ChannelsService {
 
   /** Decrypted credentials for a call to the platform. */
   session(channel: Channel): ChannelSession {
-    const { accessToken } = this.credentials(channel);
+    const credentials = this.credentials(channel);
     return {
       channelId: channel.id,
       externalId: channel.externalId,
-      accessToken,
+      accessToken: credentials.accessToken,
       username: channel.username,
+      instagramLogin: credentials.instagramLogin ?? 'instagram',
     };
   }
 

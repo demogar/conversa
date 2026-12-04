@@ -1,6 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { AppConfig } from '../../../config/app-config.js';
-import { ProviderError, type ProviderErrorKind } from '../provider/channel-provider.js';
+import {
+  ProviderError,
+  type ChannelSession,
+  type ProviderErrorKind,
+} from '../provider/channel-provider.js';
+
+export function instagramGraphHost(login: 'instagram' | 'unified', version: string): string {
+  const origin =
+    login === 'unified' ? 'https://graph.facebook.com' : 'https://graph.instagram.com';
+  return `${origin}/${version}`;
+}
 
 const GRAPH_HOST = 'https://graph.instagram.com';
 const TIMEOUT_MS = 15_000;
@@ -54,6 +64,13 @@ export interface GraphRequest {
 @Injectable()
 export class InstagramGraphClient {
   constructor(private readonly config: AppConfig) {}
+
+  hostFor(session: ChannelSession): string {
+    return instagramGraphHost(
+      session.instagramLogin ?? 'instagram',
+      this.config.env.META_GRAPH_VERSION,
+    );
+  }
 
   async request<T>(req: GraphRequest): Promise<T> {
     const host = req.host ?? `${GRAPH_HOST}/${this.config.env.META_GRAPH_VERSION}`;

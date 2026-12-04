@@ -59,6 +59,16 @@ function unifiedApp() {
   return provider({ ...APP, login: 'unified', configId: '123456789012345' });
 }
 
+/** Meta's token endpoint, answering every exchange with the given status and body. */
+function metaAnswers(status: number, body: unknown) {
+  const calls: Array<{ url: string; body: string }> = [];
+  global.fetch = (async (url: URL | string, init?: RequestInit) => {
+    calls.push({ url: String(url), body: typeof init?.body === 'string' ? init.body : '' });
+    return { ok: status < 400, status, json: async () => body } as Response;
+  }) as typeof fetch;
+  return calls;
+}
+
 describe('InstagramProvider.completeAuthorization unified', () => {
   it('returns the only assigned account and omits expiry when Meta omits expires_in', async () => {
     fetchRoutes({
@@ -134,6 +144,48 @@ describe('InstagramProvider.completeAuthorization unified', () => {
     });
     await expect(unifiedApp().completeAuthorization('the-code', REDIRECT)).rejects.toBeInstanceOf(
       InstagramAccountChoice,
+    );
+  });
+});
+
+describe('refresh and graph host', () => {
+  it('refreshes a Unified token on graph.facebook.com', async () => {
+    const calls = metaAnswers(200, { access_token: 'renewed', expires_in: 5_184_000 });
+    const refreshed = await unifiedApp().refreshCredentials({
+      accessToken: 'system-user-token',
+      instagramLogin: 'unified',
+      clientBusinessId: 'biz-1',
+    });
+    const url = new URL(calls[0]?.url ?? '');
+    expect(url.origin + url.pathname).toBe('https://graph.facebook.com/v24.0/oauth/access_token');
+    expect(url.searchParams.get('grant_type')).toBe('fb_exchange_token');
+    expect(url.searchParams.get('set_token_expires_in_60_days')).toBe('true');
+    expect(url.searchParams.get('fb_exchange_token')).toBe('system-user-token');
+    expect(url.searchParams.has('grant_type') && url.searchParams.get('grant_type')).not.toBe(
+      'ig_exchange_token',
+    );
+    expect(refreshed.accessToken).toBe('renewed');
+    expect(refreshed.tokenExpiresAt).not.toBeNull();
+  });
+
+  it('keeps ig_refresh_token when the channel has no login method', async () => {
+    const calls = metaAnswers(200, { access_token: 'renewed', expires_in: 5_184_000 });
+    await provider(APP).refreshCredentials({ accessToken: 'old-ig-token' });
+    expect(calls[0]?.url).toContain('graph.instagram.com');
+    expect(calls[0]?.url).toContain('grant_type=ig_refresh_token');
+  });
+
+  it('subscribes a Unified channel on graph.facebook.com', async () => {
+    const calls = metaAnswers(200, { success: true });
+    await unifiedApp().subscribeWebhooks({
+      channelId: 'ch-1',
+      externalId: 'ig-1',
+      accessToken: 'system-user-token',
+      username: 'shop',
+      instagramLogin: 'unified',
+    });
+    expect(calls[0]?.url.startsWith('https://graph.facebook.com/v24.0/ig-1/subscribed_apps')).toBe(
+      true,
     );
   });
 });
