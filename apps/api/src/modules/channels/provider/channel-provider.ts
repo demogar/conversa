@@ -133,6 +133,8 @@ export interface ConnectedAccount {
   accessToken: string;
   refreshToken?: string | null;
   tokenExpiresAt: Date | null;
+  instagramLogin?: 'instagram' | 'unified';
+  clientBusinessId?: string | null;
 }
 
 export interface RefreshedCredentials {

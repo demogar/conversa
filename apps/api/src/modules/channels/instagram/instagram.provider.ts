@@ -64,6 +64,15 @@ interface GraphConversation {
   messages?: { data?: GraphMessage[] };
 }
 
+export class InstagramAccountChoice {
+  constructor(
+    readonly accounts: Array<{ id: string; username: string }>,
+    readonly accessToken: string,
+    readonly clientBusinessId: string,
+    readonly tokenExpiresAt: Date | null,
+  ) {}
+}
+
 /** The code exchange answers either flat or wrapped in `data`, depending on the app's API version. */
 type ShortLivedToken = { access_token?: string } | { data?: Array<{ access_token?: string }> };
 
@@ -224,6 +233,9 @@ export class InstagramProvider implements ChannelProvider {
   }
 
   async completeAuthorization(code: string, redirectUri: string): Promise<ConnectedAccount> {
+    if (this.app.login === 'unified') {
+      return this.completeUnifiedAuthorization(code, redirectUri);
+    }
     const exchanged = await this.graph.request<ShortLivedToken>({
       method: 'POST',
       host: TOKEN_HOST,
@@ -267,6 +279,75 @@ export class InstagramProvider implements ChannelProvider {
       avatarUrl: profile.profile_picture_url ?? null,
       accessToken: long.access_token,
       tokenExpiresAt: long.expires_in ? new Date(Date.now() + long.expires_in * 1000) : null,
+      instagramLogin: 'instagram',
+      clientBusinessId: null,
+    };
+  }
+
+  private async completeUnifiedAuthorization(
+    code: string,
+    redirectUri: string,
+  ): Promise<ConnectedAccount> {
+    const host = `${FACEBOOK_GRAPH_HOST}/${this.config.env.META_GRAPH_VERSION}`;
+    const exchanged = await this.graph.request<{ access_token?: string; expires_in?: number }>({
+      method: 'GET',
+      host,
+      path: '/oauth/access_token',
+      query: {
+        client_id: this.app.appId,
+        client_secret: this.app.appSecret,
+        redirect_uri: redirectUri,
+        code,
+      },
+    });
+    const accessToken = exchanged.access_token;
+    if (!accessToken)
+      throw new ProviderError('rejected', 'Instagram returned no access token for the code');
+    const tokenExpiresAt =
+      typeof exchanged.expires_in === 'number'
+        ? new Date(Date.now() + exchanged.expires_in * 1000)
+        : null;
+
+    const me = await this.graph.request<{ client_business_id?: string }>({
+      host,
+      path: '/me',
+      query: { fields: 'client_business_id' },
+      accessToken,
+    });
+    const clientBusinessId = me.client_business_id;
+    if (!clientBusinessId)
+      throw new ProviderError('rejected', 'Meta returned no client business id for the token');
+
+    const assigned = await this.graph.request<{
+      data?: Array<{ id?: string; username?: string }>;
+    }>({
+      host,
+      path: '/me/assigned_instagram_accounts',
+      query: { fields: 'id,username' },
+      accessToken,
+    });
+    const accounts = (assigned.data ?? []).filter(
+      (entry): entry is { id: string; username: string } =>
+        typeof entry.id === 'string' &&
+        entry.id.length > 0 &&
+        typeof entry.username === 'string' &&
+        entry.username.length > 0,
+    );
+    if (accounts.length === 0)
+      throw new ProviderError('rejected', 'No Instagram account was shared');
+    if (accounts.length > 1)
+      throw new InstagramAccountChoice(accounts, accessToken, clientBusinessId, tokenExpiresAt);
+
+    const account = accounts[0]!;
+    return {
+      externalId: account.id,
+      username: account.username,
+      displayName: null,
+      avatarUrl: null,
+      accessToken,
+      tokenExpiresAt,
+      instagramLogin: 'unified',
+      clientBusinessId,
     };
   }
 
