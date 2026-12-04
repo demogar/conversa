@@ -8,6 +8,7 @@ import {
   type MediaDto,
   type MessageDto,
 } from '@conversa/shared';
+import { AppConfig } from '../../../config/app-config.js';
 import { safeEqual } from '../../../common/crypto/crypto.service.js';
 import { InstanceSettingsService } from '../../instance/instance-settings.service.js';
 import type {
@@ -26,6 +27,8 @@ import { InstagramGraphClient } from './instagram-graph.client.js';
 import { parseInstagramWebhook } from './instagram-webhook.parser.js';
 
 const AUTHORIZE_URL = 'https://www.instagram.com/oauth/authorize';
+const FACEBOOK_AUTHORIZE_URL = 'https://www.facebook.com/dialog/oauth';
+const FACEBOOK_GRAPH_HOST = 'https://graph.facebook.com';
 const TOKEN_HOST = 'https://api.instagram.com';
 const SCOPES = [
   'instagram_business_basic',
@@ -141,6 +144,7 @@ export class InstagramProvider implements ChannelProvider {
   constructor(
     private readonly graph: InstagramGraphClient,
     private readonly settings: InstanceSettingsService,
+    private readonly config: AppConfig,
   ) {}
 
   isConfigured(): boolean {
@@ -156,9 +160,22 @@ export class InstagramProvider implements ChannelProvider {
   // ---- Connecting ---------------------------------------------------------
 
   authorizationUrl(state: string, redirectUri: string): string {
+    const app = this.app;
+    if (app.login === 'unified') {
+      const url = new URL(FACEBOOK_AUTHORIZE_URL);
+      url.search = new URLSearchParams({
+        client_id: app.appId,
+        config_id: app.configId!,
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        state,
+        prompt: 'login',
+      }).toString();
+      return url.toString();
+    }
     const url = new URL(AUTHORIZE_URL);
     url.search = new URLSearchParams({
-      client_id: this.app.appId,
+      client_id: app.appId,
       redirect_uri: redirectUri,
       response_type: 'code',
       scope: SCOPES.join(','),
@@ -173,18 +190,32 @@ export class InstagramProvider implements ChannelProvider {
     const app = this.settings.instagram;
     if (!app) return 'not_configured';
     try {
-      await this.graph.request({
-        method: 'POST',
-        host: TOKEN_HOST,
-        path: '/oauth/access_token',
-        form: {
-          client_id: app.appId,
-          client_secret: app.appSecret,
-          grant_type: 'authorization_code',
-          redirect_uri: redirectUri,
-          code: PROBE_CODE,
-        },
-      });
+      if (app.login === 'unified') {
+        await this.graph.request({
+          method: 'GET',
+          host: `${FACEBOOK_GRAPH_HOST}/${this.config.env.META_GRAPH_VERSION}`,
+          path: '/oauth/access_token',
+          query: {
+            client_id: app.appId,
+            client_secret: app.appSecret,
+            redirect_uri: redirectUri,
+            code: PROBE_CODE,
+          },
+        });
+      } else {
+        await this.graph.request({
+          method: 'POST',
+          host: TOKEN_HOST,
+          path: '/oauth/access_token',
+          form: {
+            client_id: app.appId,
+            client_secret: app.appSecret,
+            grant_type: 'authorization_code',
+            redirect_uri: redirectUri,
+            code: PROBE_CODE,
+          },
+        });
+      }
       return 'unknown';
     } catch (error) {
       if (!(error instanceof ProviderError) || error.kind === 'transient') return 'unknown';
