@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import type {
+  InstagramLogin,
   InstanceSettingsDto,
   InstanceSettingsSection,
   MailSecurity,
@@ -11,6 +12,8 @@ import type {
   UpdateTikTokSettingsInput,
   UpdateTurnstileSettingsInput,
 } from '@conversa/shared';
+import { ErrorCode } from '@conversa/shared';
+import { AppException } from '../../common/errors/app.exception.js';
 import { Redis } from 'ioredis';
 import { AppConfig } from '../../config/app-config.js';
 import { CryptoService } from '../../common/crypto/crypto.service.js';
@@ -38,6 +41,8 @@ interface StoredInstagram {
   appId: string;
   appSecret: string | null;
   verifyToken: string | null;
+  login: InstagramLogin;
+  configId: string | null;
 }
 interface StoredTikTok {
   appId: string;
@@ -71,6 +76,8 @@ export interface InstagramAppSettings {
   appId: string;
   appSecret: string;
   verifyToken: string;
+  login: InstagramLogin;
+  configId: string | null;
 }
 
 export interface TikTokAppSettings {
@@ -163,7 +170,15 @@ export class InstanceSettingsService implements OnModuleInit, OnApplicationShutd
   get instagram(): InstagramAppSettings | null {
     const app = this.stored.instagram;
     if (!app?.appId || !app.appSecret || !app.verifyToken) return null;
-    return { appId: app.appId, appSecret: app.appSecret, verifyToken: app.verifyToken };
+    const login = app.login ?? 'instagram';
+    if (login === 'unified' && !app.configId) return null;
+    return {
+      appId: app.appId,
+      appSecret: app.appSecret,
+      verifyToken: app.verifyToken,
+      login,
+      configId: login === 'unified' ? app.configId : null,
+    };
   }
 
   get tiktok(): TikTokAppSettings | null {
@@ -202,6 +217,8 @@ export class InstanceSettingsService implements OnModuleInit, OnApplicationShutd
         appId: instagram?.appId ?? null,
         appSecret: secretStatus(instagram?.appSecret),
         verifyToken: secretStatus(instagram?.verifyToken),
+        login: instagram?.login ?? 'instagram',
+        configId: instagram?.configId ?? null,
         urls: {
           oauthRedirect: this.config.url('/api/v1/channels/oauth/instagram/callback'),
           webhook: this.config.url('/api/v1/webhooks/instagram'),
@@ -325,10 +342,17 @@ export class InstanceSettingsService implements OnModuleInit, OnApplicationShutd
       case 'instagram': {
         const app = input as UpdateInstagramSettingsInput;
         const stored = current as StoredInstagram | undefined;
+        const login = app.login;
+        const previous = stored?.login ?? 'instagram';
+        if (login !== previous && !app.appSecret) {
+          throw new AppException(ErrorCode.VALIDATION_FAILED, { appSecret: ['required'] });
+        }
         return {
           appId: app.appId,
           appSecret: merge(app.appSecret, stored?.appSecret),
           verifyToken: merge(app.verifyToken, stored?.verifyToken),
+          login,
+          configId: login === 'unified' ? (app.configId ?? null) : null,
         } satisfies StoredInstagram as Stored[S];
       }
       case 'tiktok': {

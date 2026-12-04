@@ -51,14 +51,30 @@ export const updateMailSettingsSchema = z.object({
 });
 export type UpdateMailSettingsInput = z.infer<typeof updateMailSettingsSchema>;
 
-export const updateInstagramSettingsSchema = z.object({
-  appId: z
-    .string()
-    .trim()
-    .regex(/^\d{5,32}$/, 'invalid_app_id'),
-  appSecret: secret(128, /^[\w-]+$/),
-  verifyToken: secret(128, /^[\w.~-]{8,}$/),
-});
+export const instagramLoginSchema = z.enum(['instagram', 'unified']);
+export type InstagramLogin = z.infer<typeof instagramLoginSchema>;
+
+export const updateInstagramSettingsSchema = z
+  .object({
+    login: instagramLoginSchema.default('instagram'),
+    appId: z
+      .string()
+      .trim()
+      .regex(/^\d{5,32}$/, 'invalid_app_id'),
+    appSecret: secret(128, /^[\w-]+$/),
+    verifyToken: secret(128, /^[\w.~-]{8,}$/),
+    configId: z
+      .string()
+      .trim()
+      .regex(/^\d{5,64}$/, 'invalid_config_id')
+      .nullable()
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.login === 'unified' && !value.configId) {
+      ctx.addIssue({ code: 'custom', path: ['configId'], message: 'required' });
+    }
+  });
 export type UpdateInstagramSettingsInput = z.infer<typeof updateInstagramSettingsSchema>;
 
 /** A TikTok for Business developer app. Webhooks are signed with its secret, so no verify token. */

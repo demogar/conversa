@@ -13,7 +13,7 @@ import type {
   WorkspaceRole,
 } from './enums.js';
 import type { AutomationResponse } from './schemas/automation.js';
-import type { MailSecurity, SignupMode } from './schemas/instance.js';
+import type { InstagramLogin, MailSecurity, SignupMode } from './schemas/instance.js';
 
 export interface UserDto {
   id: string;
@@ -285,6 +285,8 @@ export interface InstagramAppSettingsDto {
   appId: string | null;
   appSecret: SecretStatusDto;
   verifyToken: SecretStatusDto;
+  login: InstagramLogin;
+  configId: string | null;
   urls: MetaAppUrlsDto;
 }
 
