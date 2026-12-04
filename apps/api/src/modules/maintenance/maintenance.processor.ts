@@ -81,6 +81,8 @@ export class MaintenanceProcessor extends WorkerHost implements OnApplicationBoo
               accessToken: refreshed.accessToken,
               // Kept unless the platform handed out a new one.
               refreshToken: refreshed.refreshToken ?? current.refreshToken ?? null,
+              instagramLogin: current.instagramLogin,
+              clientBusinessId: current.clientBusinessId,
             } satisfies ChannelCredentials),
             tokenExpiresAt: refreshed.tokenExpiresAt,
           },

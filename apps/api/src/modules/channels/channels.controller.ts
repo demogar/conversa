@@ -6,8 +6,8 @@ import { AppConfig } from '../../config/app-config.js';
 import { AppException } from '../../common/errors/app.exception.js';
 import { CurrentAuth, CurrentMembership, RequireRole } from '../../common/http/decorators.js';
 import type { AuthContext, MembershipContext } from '../../common/http/request.js';
-import { ZodQuery } from '../../common/validation/zod.pipe.js';
-import { ChannelsService } from './channels.service.js';
+import { ZodBody, ZodQuery } from '../../common/validation/zod.pipe.js';
+import { type ConnectResult, ChannelsService, toChannelDto } from './channels.service.js';
 
 const channelType = z
   .string()
@@ -15,6 +15,17 @@ const channelType = z
   .pipe(z.enum([ChannelType.INSTAGRAM, ChannelType.TIKTOK]));
 
 const mediaQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30) });
+
+const instagramChoiceBody = z.object({
+  id: z.string().min(1).max(128),
+  externalId: z.string().regex(/^\d{1,64}$/),
+});
+
+function isAccountChoice(
+  result: ConnectResult,
+): result is { kind: 'choose'; choiceId: string; workspaceId: string } {
+  return 'kind' in result && result.kind === 'choose';
+}
 
 @Controller()
 export class ChannelsController {
@@ -60,6 +71,32 @@ export class ChannelsController {
     return this.channels.listMedia(membership.workspaceId, channelId, query.limit);
   }
 
+  @Get('workspaces/:workspaceId/channels/instagram/choice')
+  @RequireRole('ADMIN')
+  instagramChoice(
+    @CurrentAuth() auth: AuthContext,
+    @CurrentMembership() membership: MembershipContext,
+    @Query('id') id: unknown,
+  ) {
+    if (typeof id !== 'string' || id.length === 0) throw AppException.notFound();
+    return this.channels.instagramChoice(auth.userId, membership.workspaceId, id);
+  }
+
+  @Post('workspaces/:workspaceId/channels/instagram/choice')
+  @RequireRole('ADMIN')
+  async chooseInstagram(
+    @CurrentAuth() auth: AuthContext,
+    @CurrentMembership() membership: MembershipContext,
+    @ZodBody(instagramChoiceBody) body: z.infer<typeof instagramChoiceBody>,
+  ) {
+    const channel = await this.channels.chooseInstagramAccount(
+      auth.userId,
+      membership.workspaceId,
+      body,
+    );
+    return toChannelDto(channel);
+  }
+
   /** The platform redirects the browser here after the person approves access. */
   @Get('channels/oauth/:type/callback')
   async callback(
@@ -80,10 +117,17 @@ export class ChannelsController {
       return;
     }
     try {
-      const channel = await this.channels.completeConnect(type.data, code, state, auth.userId);
+      const result = await this.channels.completeConnect(type.data, code, state, auth.userId);
+      if (isAccountChoice(result)) {
+        response.redirect(
+          303,
+          this.config.url(`/w/${result.workspaceId}/channels?choose=${result.choiceId}`),
+        );
+        return;
+      }
       response.redirect(
         303,
-        this.config.url(`/w/${channel.workspaceId}/channels?connected=${channel.id}`),
+        this.config.url(`/w/${result.workspaceId}/channels?connected=${result.id}`),
       );
     } catch (error) {
       const errorCode: ErrorCode = error instanceof AppException ? error.code : 'INTERNAL';
