@@ -139,11 +139,11 @@ Use this when **Instance settings → Instagram app** has **Unified login** sele
 - **Credentials in Conversa:** Meta app ID (App settings → Basic), Meta app secret, **configuration id**, and the same webhook verify token as Instagram Login.
 - **Permissions** on the Facebook Login for Business configuration (not `instagram_business_*`):
 
-| Permission | Used for |
-| ---------- | -------- |
-| `instagram_basic` | The account's profile, posts and reels |
+| Permission                  | Used for                                             |
+| --------------------------- | ---------------------------------------------------- |
+| `instagram_basic`           | The account's profile, posts and reels               |
 | `instagram_manage_messages` | Sending and reading direct messages, private replies |
-| `instagram_manage_comments` | Reading comments and posting public replies |
+| `instagram_manage_comments` | Reading comments and posting public replies          |
 
 Webhooks, deauthorize, data deletion URLs and the subscribe fields (`comments`, `messages`, `messaging_postbacks`) are the same as in the Instagram Login steps above; paste them under **API setup with Unified login**.
 

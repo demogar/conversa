@@ -7,8 +7,7 @@ import {
 } from '../provider/channel-provider.js';
 
 export function instagramGraphHost(login: 'instagram' | 'unified', version: string): string {
-  const origin =
-    login === 'unified' ? 'https://graph.facebook.com' : 'https://graph.instagram.com';
+  const origin = login === 'unified' ? 'https://graph.facebook.com' : 'https://graph.instagram.com';
   return `${origin}/${version}`;
 }
 
