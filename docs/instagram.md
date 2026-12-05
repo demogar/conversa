@@ -1,6 +1,6 @@
 # Connecting Instagram
 
-Conversa uses Meta's **Instagram API with Instagram Login**. Each installation needs its own Meta app; every Instagram account your team connects authorises that app.
+Conversa uses Meta's **Instagram API with Instagram Login** by default. Each installation needs its own Meta app; every Instagram account your team connects authorises that app. In **Instance settings → Instagram app** you can instead choose **Unified login** (Facebook Login for Business) for apps Meta creates without the Instagram Login product — see [Unified login](#unified-login) below. An installation uses one method at a time; the setup guide and connect flow show only the method saved there.
 
 Want to try Conversa first? The [sandbox](sandbox.md) needs no Meta app at all.
 
@@ -128,9 +128,32 @@ Then comment on one of the account's posts from another account. Within a minute
 
 Tokens are long-lived (60 days) and refreshed automatically by the worker well before they expire. If a token stops working, the channel shows **Needs reconnecting**.
 
+## Unified login
+
+Use this when **Instance settings → Instagram app** has **Unified login** selected (the in-app guide walks through the same nine steps with your installation's URLs).
+
+### What is different
+
+- **Authorize URL:** `https://www.facebook.com/dialog/oauth` with `client_id` (the Meta app ID), `config_id` (the configuration id from API setup with Unified login), `redirect_uri` (`${APP_URL}/api/v1/channels/oauth/instagram/callback`), `response_type=code`, and `prompt=login`. Conversa does **not** send a `scope` list.
+- **Token exchange and Graph:** `GET https://graph.facebook.com/{META_GRAPH_VERSION}/oauth/access_token` and all later Instagram API calls use the host **`graph.facebook.com`**, not `graph.instagram.com`.
+- **Credentials in Conversa:** Meta app ID (App settings → Basic), Meta app secret, **configuration id**, and the same webhook verify token as Instagram Login.
+- **Permissions** on the Facebook Login for Business configuration (not `instagram_business_*`):
+
+| Permission | Used for |
+| ---------- | -------- |
+| `instagram_basic` | The account's profile, posts and reels |
+| `instagram_manage_messages` | Sending and reading direct messages, private replies |
+| `instagram_manage_comments` | Reading comments and posting public replies |
+
+Webhooks, deauthorize, data deletion URLs and the subscribe fields (`comments`, `messages`, `messaging_postbacks`) are the same as in the Instagram Login steps above; paste them under **API setup with Unified login**.
+
+### `META_GRAPH_VERSION`
+
+Before connecting accounts with Unified login, set the environment variable **`META_GRAPH_VERSION`** on the server to **`v27.0`** or a later Graph API version that Meta's Unified login documentation lists for the `assigned_instagram_accounts` edge. **`v24.0` does not include that endpoint.** Conversa uses this single setting for both `graph.instagram.com` and `graph.facebook.com`; do not add a second version setting in the app.
+
 ## Permissions
 
-Conversa asks for exactly these:
+Conversa asks for exactly these when **Instagram Login** is selected:
 
 | Permission                           | Used for                                             |
 | ------------------------------------ | ---------------------------------------------------- |

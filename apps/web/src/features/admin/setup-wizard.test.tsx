@@ -40,6 +40,8 @@ const settings: InstanceSettingsDto = {
     appId: null,
     appSecret: unset,
     verifyToken: unset,
+    login: 'instagram',
+    configId: null,
     urls: {
       oauthRedirect: 'https://conversa.example.com/api/v1/channels/oauth/instagram/callback',
       webhook: 'https://conversa.example.com/api/v1/webhooks/instagram',

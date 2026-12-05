@@ -3,3 +3,13 @@ import '@testing-library/jest-dom';
 
 // next.config.ts inlines these into the build; tests read the same values.
 process.env.CONVERSA_VERSION = packageJson.version;
+
+// Base UI radios synthesize pointer clicks; jsdom does not ship PointerEvent.
+if (typeof globalThis.PointerEvent === 'undefined') {
+  class PointerEventPolyfill extends MouseEvent {
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params);
+    }
+  }
+  globalThis.PointerEvent = PointerEventPolyfill as typeof PointerEvent;
+}

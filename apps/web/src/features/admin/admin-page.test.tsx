@@ -48,6 +48,8 @@ const settings: InstanceSettingsDto = {
     appId: null,
     appSecret: { configured: false, hint: null },
     verifyToken: { configured: false, hint: null },
+    login: 'instagram',
+    configId: null,
     urls,
   },
   tiktok: {
@@ -218,9 +220,11 @@ describe('AdminPage', () => {
     await userEvent.click(within(instagram).getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Instagram app saved')).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      login: 'instagram',
       appId: '1234567890',
       appSecret: 'app-secret',
       verifyToken: generated,
+      configId: null,
     });
     // Saved, so the field is empty again, but the guide still offers the token for Meta.
     expect(screen.getByText(generated)).toBeInTheDocument();

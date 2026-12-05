@@ -1,7 +1,7 @@
 'use client';
 
 import { Button, Callout, Code, CodeBlock, Heading, Link } from '@demogar/mola-ui';
-import type { MetaAppUrlsDto } from '@conversa/shared';
+import type { InstagramLogin, MetaAppUrlsDto } from '@conversa/shared';
 import { ArrowLeft } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -80,6 +80,8 @@ interface StepSpec {
   paste?: Paste[];
   /** Webhook fields to turn on, as Meta names them. */
   subscribe?: string[];
+  /** Unified login configuration permissions, as Meta names them. */
+  permissions?: string[];
   link?: { href: string; label: 'openApps' | 'openTesterInvites' };
   mistake?: boolean;
   note?: boolean;
@@ -121,6 +123,18 @@ const SPEC: Record<MetaGuideStep, StepSpec> = {
   connect: {},
 };
 
+const UNIFIED_SPEC_OVERRIDES: Partial<Record<MetaGuideStep, Partial<StepSpec>>> = {
+  login: {
+    permissions: ['instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments'],
+  },
+};
+
+function guideSpec(step: MetaGuideStep, login: InstagramLogin): StepSpec {
+  const base = SPEC[step];
+  if (login !== 'unified') return base;
+  return { ...base, ...UNIFIED_SPEC_OVERRIDES[step] };
+}
+
 /**
  * Setting up the Meta app, one step at a time: where to go in Meta's
  * dashboard, what it looks like, what to paste into which field, and the
@@ -129,6 +143,7 @@ const SPEC: Record<MetaGuideStep, StepSpec> = {
 export function MetaSetupGuide({
   urls,
   verifyToken,
+  login = 'instagram',
   step: controlledStep,
   onStepChange,
   headingLevel = 3,
@@ -136,15 +151,24 @@ export function MetaSetupGuide({
   urls: MetaAppUrlsDto;
   /** The verify token, while the browser still knows it (before or just after saving). */
   verifyToken: string | null;
+  login?: InstagramLogin;
   step?: MetaGuideStep;
   onStepChange?: (step: MetaGuideStep) => void;
   headingLevel?: 2 | 3;
 }) {
   const t = useTranslations('admin.guide');
+  const unified = login === 'unified';
   const [ownStep, setOwnStep] = useState<MetaGuideStep>('create');
   const step = controlledStep ?? ownStep;
   const index = META_GUIDE_STEPS.indexOf(step);
-  const spec = SPEC[step];
+  const spec = guideSpec(step, login);
+  function stepText(
+    id: MetaGuideStep,
+    part: 'title' | 'where' | 'see' | 'do' | 'mistake' | 'note',
+  ): string {
+    const key = unified ? `unified.steps.${id}.${part}` : `steps.${id}.${part}`;
+    return t(key as 'steps.create.title');
+  }
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
@@ -168,7 +192,7 @@ export function MetaSetupGuide({
         <Heading level={headingLevel} visualLevel={4} id={`${titleId}-guide`}>
           {t('title')}
         </Heading>
-        <p className="m-0 text-sm text-ink-2">{t('intro')}</p>
+        <p className="m-0 text-sm text-ink-2">{unified ? t('unified.intro') : t('intro')}</p>
         <p className="m-0 text-xs text-ink-muted">{t('menuNote')}</p>
       </div>
 
@@ -176,7 +200,7 @@ export function MetaSetupGuide({
         <ol className="m-0 flex list-none flex-wrap gap-1 p-0">
           {META_GUIDE_STEPS.map((id, position) => {
             // Numbers only, so all nine fit on a phone; the open step's title is right below.
-            const name = `${position + 1}. ${t(`steps.${id}.title`)}`;
+            const name = `${position + 1}. ${stepText(id, 'title')}`;
             return (
               <li key={id}>
                 <Button
@@ -214,22 +238,22 @@ export function MetaSetupGuide({
             tabIndex={-1}
             className="outline-none"
           >
-            {t(`steps.${step}.title`)}
+            {stepText(step, 'title')}
           </Heading>
         </div>
 
         <dl className="m-0 flex flex-col gap-3">
           <div className="flex flex-col gap-0.5">
             <dt className="text-xs font-semibold text-ink-muted">{t('where')}</dt>
-            <dd className="m-0 text-sm font-medium">{t(`steps.${step}.where`)}</dd>
+            <dd className="m-0 text-sm font-medium">{stepText(step, 'where')}</dd>
           </div>
           <div className="flex flex-col gap-0.5">
             <dt className="text-xs font-semibold text-ink-muted">{t('see')}</dt>
-            <dd className="m-0 text-sm text-ink-2">{t(`steps.${step}.see`)}</dd>
+            <dd className="m-0 text-sm text-ink-2">{stepText(step, 'see')}</dd>
           </div>
         </dl>
 
-        <p className="m-0 text-sm">{t(`steps.${step}.do`)}</p>
+        <p className="m-0 text-sm">{stepText(step, 'do')}</p>
 
         {spec.link ? (
           <Link variant="standalone" external href={spec.link.href}>
@@ -269,17 +293,26 @@ export function MetaSetupGuide({
           </div>
         ) : null}
 
+        {spec.permissions ? (
+          <div className="flex flex-col gap-1">
+            <p className="m-0 text-sm">{t('unified.permissions')}</p>
+            <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+              {spec.permissions.map((field) => (
+                <li key={field}>
+                  <Code>{field}</Code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         {spec.mistake ? (
           <Callout tone="warn" title={t('mistake')} headingLevel={stepLevel === 3 ? 4 : 5}>
-            {t(`steps.${step}.mistake` as 'steps.credentials.mistake')}
+            {stepText(step, 'mistake')}
           </Callout>
         ) : null}
 
-        {spec.note ? (
-          <p className="m-0 text-sm text-ink-2">
-            {t(`steps.${step}.note` as 'steps.publish.note')}
-          </p>
-        ) : null}
+        {spec.note ? <p className="m-0 text-sm text-ink-2">{stepText(step, 'note')}</p> : null}
 
         <div className="flex flex-wrap justify-between gap-2">
           {index > 0 ? (

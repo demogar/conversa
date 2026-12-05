@@ -1,7 +1,21 @@
 'use client';
 
-import { AlertDialog, Button, Callout, Field, Form, Input, useToast } from '@demogar/mola-ui';
-import { type InstagramAppSettingsDto, updateInstagramSettingsSchema } from '@conversa/shared';
+import {
+  AlertDialog,
+  Button,
+  Callout,
+  Field,
+  Form,
+  Input,
+  Radio,
+  RadioGroup,
+  useToast,
+} from '@demogar/mola-ui';
+import {
+  type InstagramAppSettingsDto,
+  type InstagramLogin,
+  updateInstagramSettingsSchema,
+} from '@conversa/shared';
 import { useTranslations } from 'next-intl';
 import { type FormEvent, useEffect, useState } from 'react';
 import { SettingsSection } from '@/features/settings/settings-section';
@@ -36,8 +50,10 @@ export function useInstagramForm(settings: InstagramAppSettingsDto) {
   const update = useUpdateInstanceSettings('instagram');
   const toFieldErrors = useFieldErrors();
   const tFields = useTranslations('errors.fields');
+  const [login, setLogin] = useState<InstagramLogin>(settings.login ?? 'instagram');
   const [appId, setAppId] = useState(settings.appId ?? '');
   const [appSecret, setAppSecret] = useState('');
+  const [configId, setConfigId] = useState(settings.configId ?? '');
   const [verifyToken, setVerifyToken] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   // The server never returns the token, so keep the one just saved for the guide's webhook step.
@@ -45,8 +61,24 @@ export function useInstagramForm(settings: InstagramAppSettingsDto) {
   // Remounts the secret fields after a save, so a replaced secret shows as stored again.
   const [saves, setSaves] = useState(0);
 
+  function changeLogin(next: InstagramLogin) {
+    if (next === login) return;
+    setLogin(next);
+    setAppId('');
+    setAppSecret('');
+    setConfigId('');
+    setVerifyToken('');
+    setErrors({});
+  }
+
   async function save(): Promise<boolean> {
-    const parsed = updateInstagramSettingsSchema.safeParse({ appId, appSecret, verifyToken });
+    const parsed = updateInstagramSettingsSchema.safeParse({
+      login,
+      appId,
+      appSecret,
+      verifyToken,
+      configId: login === 'unified' ? configId || null : null,
+    });
     const next = parsed.success ? {} : toFieldErrors(parsed.error);
     // The first save needs every value; later saves may leave stored secrets alone.
     if (!settings.appSecret.configured && !appSecret.trim()) next.appSecret ??= tFields('required');
@@ -69,8 +101,14 @@ export function useInstagramForm(settings: InstagramAppSettingsDto) {
 
   return {
     settings,
-    values: { appId, appSecret, verifyToken },
-    set: { appId: setAppId, appSecret: setAppSecret, verifyToken: setVerifyToken },
+    values: { login, appId, appSecret, configId, verifyToken },
+    set: {
+      login: changeLogin,
+      appId: setAppId,
+      appSecret: setAppSecret,
+      configId: setConfigId,
+      verifyToken: setVerifyToken,
+    },
     errors,
     saves,
     /** The verify token to paste into Meta, while this page still knows it. */
@@ -88,12 +126,27 @@ export function InstagramFields({ form }: { form: InstagramForm }) {
   const errorMessage = useErrorMessage();
   const { values, set, errors } = form;
 
+  const unified = values.login === 'unified';
+
   return (
     <div className="flex flex-col gap-5">
       {form.error && !Object.keys(errors).length ? (
         <Callout tone="danger">{errorMessage(form.error)}</Callout>
       ) : null}
-      <Field label={t('appId')} required error={errors.appId} hint={t('appIdHint')}>
+      <RadioGroup
+        label={t('loginMethod')}
+        value={values.login}
+        onValueChange={(value) => set.login(value as InstagramLogin)}
+      >
+        <Radio value="instagram" label={t('loginInstagram')} />
+        <Radio value="unified" label={t('loginUnified')} />
+      </RadioGroup>
+      <Field
+        label={unified ? t('metaAppId') : t('appId')}
+        required
+        error={errors.appId}
+        hint={unified ? t('metaAppIdHint') : t('appIdHint')}
+      >
         {(control) => (
           <Input
             {...control}
@@ -104,14 +157,27 @@ export function InstagramFields({ form }: { form: InstagramForm }) {
           />
         )}
       </Field>
+      {unified ? (
+        <Field label={t('configId')} required error={errors.configId} hint={t('configIdHint')}>
+          {(control) => (
+            <Input
+              {...control}
+              inputMode="numeric"
+              value={values.configId}
+              onChange={(event) => set.configId(event.target.value.trim())}
+              autoComplete="off"
+            />
+          )}
+        </Field>
+      ) : null}
       <SecretField
         key={`appSecret-${form.saves}`}
-        label={t('appSecret')}
+        label={unified ? t('metaAppSecret') : t('appSecret')}
         status={form.settings.appSecret}
         value={values.appSecret}
         onChange={set.appSecret}
         error={errors.appSecret}
-        hint={t('appSecretHint')}
+        hint={unified ? t('metaAppSecretHint') : t('appSecretHint')}
         required
       />
       <SecretField
@@ -217,6 +283,7 @@ export function InstagramSection({
       <MetaSetupGuide
         urls={settings.urls}
         verifyToken={form.verifyTokenToPaste}
+        login={form.values.login}
         step={step}
         onStepChange={setStep}
       />
