@@ -14,6 +14,31 @@ export function useChannels(workspaceId: string) {
   return useQuery(channelsQuery(workspaceId));
 }
 
+type InstagramChoiceDto = { accounts: Array<{ id: string; username: string }> };
+
+/** Accounts Meta returned for a pending Unified login; the admin picks one on the channels page. */
+export function useInstagramChoice(workspaceId: string, choiceId: string | null) {
+  return useQuery({
+    queryKey: [...keys.channels(workspaceId), 'instagram-choice', choiceId] as const,
+    queryFn: ({ signal }) =>
+      api.get<InstagramChoiceDto>(
+        `/workspaces/${workspaceId}/channels/instagram/choice?id=${encodeURIComponent(choiceId!)}`,
+        signal,
+      ),
+    enabled: choiceId !== null && choiceId.length > 0,
+  });
+}
+
+/** Saves the Instagram account the admin picked after Unified login. */
+export function useChooseInstagramAccount(workspaceId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { id: string; externalId: string }) =>
+      api.post<ChannelDto>(`/workspaces/${workspaceId}/channels/instagram/choice`, body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.channels(workspaceId) }),
+  });
+}
+
 /** Starts a platform's sign-in; the browser leaves for the platform and comes back to the channels page. */
 export function useConnectChannel(workspaceId: string) {
   return useMutation({

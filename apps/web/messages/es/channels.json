@@ -16,6 +16,12 @@
     "title": "Cuenta conectada",
     "description": "Lo que le envíen ya puede activar automatizaciones."
   },
+  "chooseAccount": {
+    "title": "¿Qué cuenta de Instagram?",
+    "description": "Meta asignó más de una cuenta de Instagram a este inicio de sesión. Elige la que este espacio debe atender.",
+    "label": "Cuenta de Instagram",
+    "submit": "Usar esta cuenta"
+  },
   "connectFailed": "No se conectó la cuenta",
   "notConfigured": {
     "title": "No hay ninguna plataforma configurada en esta instalación",
