@@ -1,6 +1,9 @@
 import { AppConfig } from '../../../config/app-config.js';
 import type { Env } from '../../../config/env.js';
-import type { InstanceSettingsService } from '../../instance/instance-settings.service.js';
+import type {
+  InstagramAppSettings,
+  InstanceSettingsService,
+} from '../../instance/instance-settings.service.js';
 import { classifyCredentialsProbe, InstagramProvider } from './instagram.provider.js';
 import { InstagramGraphClient } from './instagram-graph.client.js';
 
@@ -13,10 +16,14 @@ const APP = {
 };
 const REDIRECT = 'https://conversa.example.com/api/v1/channels/oauth/instagram/callback';
 
-function provider(app: typeof APP | null) {
+function provider(app: InstagramAppSettings | null) {
   const config = new AppConfig({ META_GRAPH_VERSION: 'v24.0' } as Env);
   const graph = new InstagramGraphClient(config);
-  return new InstagramProvider(graph, { instagram: app } as unknown as InstanceSettingsService, config);
+  return new InstagramProvider(
+    graph,
+    { instagram: app } as unknown as InstanceSettingsService,
+    config,
+  );
 }
 
 /** Meta's token endpoint, answering every exchange with the given error. */

@@ -36,6 +36,8 @@ const SCOPES = [
   'instagram_business_manage_comments',
 ];
 const WEBHOOK_FIELDS = 'comments,messages,messaging_postbacks';
+/** Stop reading assigned accounts after this many Graph pages, instead of connecting a truncated list. */
+const ASSIGNED_ACCOUNT_PAGE_CAP = 10;
 const MEDIA_FIELDS =
   'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count';
 
@@ -318,21 +320,7 @@ export class InstagramProvider implements ChannelProvider {
     if (!clientBusinessId)
       throw new ProviderError('rejected', 'Meta returned no client business id for the token');
 
-    const assigned = await this.graph.request<{
-      data?: Array<{ id?: string; username?: string }>;
-    }>({
-      host,
-      path: '/me/assigned_instagram_accounts',
-      query: { fields: 'id,username' },
-      accessToken,
-    });
-    const accounts = (assigned.data ?? []).filter(
-      (entry): entry is { id: string; username: string } =>
-        typeof entry.id === 'string' &&
-        entry.id.length > 0 &&
-        typeof entry.username === 'string' &&
-        entry.username.length > 0,
-    );
+    const accounts = await this.assignedInstagramAccounts(host, accessToken);
     if (accounts.length === 0)
       throw new ProviderError('rejected', 'No Instagram account was shared');
     if (accounts.length > 1)
@@ -349,6 +337,82 @@ export class InstagramProvider implements ChannelProvider {
       instagramLogin: 'unified',
       clientBusinessId,
     };
+  }
+
+  /** Every page of `/me/assigned_instagram_accounts`, or a rejection when the list does not end. */
+  private async assignedInstagramAccounts(
+    host: string,
+    accessToken: string,
+  ): Promise<Array<{ id: string; username: string }>> {
+    const accounts: Array<{ id: string; username: string }> = [];
+    let request: {
+      host: string;
+      path: string;
+      query: Record<string, string>;
+      accessToken: string;
+    } = {
+      host,
+      path: '/me/assigned_instagram_accounts',
+      query: { fields: 'id,username' },
+      accessToken,
+    };
+    for (let page = 0; page < ASSIGNED_ACCOUNT_PAGE_CAP; page++) {
+      const assigned = await this.graph.request<{
+        data?: Array<{ id?: string; username?: string }>;
+        paging?: { next?: string };
+      }>(request);
+      for (const entry of assigned.data ?? []) {
+        if (
+          typeof entry.id === 'string' &&
+          entry.id.length > 0 &&
+          typeof entry.username === 'string' &&
+          entry.username.length > 0
+        ) {
+          accounts.push({ id: entry.id, username: entry.username });
+        }
+      }
+      const next = assigned.paging?.next;
+      if (!next) return accounts;
+      if (page === ASSIGNED_ACCOUNT_PAGE_CAP - 1) {
+        throw new ProviderError(
+          'rejected',
+          'Meta returned more pages of assigned Instagram accounts than Conversa will read',
+        );
+      }
+      request = this.assignedAccountsPage(next, accessToken);
+    }
+    throw new ProviderError(
+      'rejected',
+      'Meta returned more pages of assigned Instagram accounts than Conversa will read',
+    );
+  }
+
+  /** The next Graph page, with the token kept in the Authorization header. */
+  private assignedAccountsPage(next: string, accessToken: string) {
+    let url: URL;
+    try {
+      url = new URL(next);
+    } catch {
+      throw new ProviderError(
+        'rejected',
+        'Meta returned an unusable page of assigned Instagram accounts',
+      );
+    }
+    if (url.origin !== FACEBOOK_GRAPH_HOST) {
+      throw new ProviderError(
+        'rejected',
+        'Meta returned an unusable page of assigned Instagram accounts',
+      );
+    }
+    const versionPrefix = `/${this.config.env.META_GRAPH_VERSION}`;
+    const path = url.pathname.startsWith(versionPrefix)
+      ? url.pathname.slice(versionPrefix.length)
+      : url.pathname;
+    const query: Record<string, string> = {};
+    for (const [key, value] of url.searchParams) {
+      if (key !== 'access_token') query[key] = value;
+    }
+    return { host: `${FACEBOOK_GRAPH_HOST}${versionPrefix}`, path, query, accessToken };
   }
 
   async refreshCredentials(credentials: ChannelCredentials): Promise<RefreshedCredentials> {

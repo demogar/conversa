@@ -80,6 +80,10 @@ export function useInstagramForm(settings: InstagramAppSettingsDto) {
       configId: login === 'unified' ? configId || null : null,
     });
     const next = parsed.success ? {} : toFieldErrors(parsed.error);
+    // A new login method cannot keep the previous app secret. An empty verify
+    // token still means "keep the stored one".
+    if (login !== (settings.login ?? 'instagram') && !appSecret.trim())
+      next.appSecret ??= tFields('required');
     // The first save needs every value; later saves may leave stored secrets alone.
     if (!settings.appSecret.configured && !appSecret.trim()) next.appSecret ??= tFields('required');
     if (!settings.verifyToken.configured && !verifyToken.trim())
@@ -127,6 +131,10 @@ export function InstagramFields({ form }: { form: InstagramForm }) {
   const { values, set, errors } = form;
 
   const unified = values.login === 'unified';
+  const loginChanged = values.login !== (form.settings.login ?? 'instagram');
+  const appSecretStatus = loginChanged
+    ? { configured: false, hint: null }
+    : form.settings.appSecret;
 
   return (
     <div className="flex flex-col gap-5">
@@ -171,9 +179,9 @@ export function InstagramFields({ form }: { form: InstagramForm }) {
         </Field>
       ) : null}
       <SecretField
-        key={`appSecret-${form.saves}`}
+        key={`appSecret-${values.login}-${form.saves}`}
         label={unified ? t('metaAppSecret') : t('appSecret')}
-        status={form.settings.appSecret}
+        status={appSecretStatus}
         value={values.appSecret}
         onChange={set.appSecret}
         error={errors.appSecret}

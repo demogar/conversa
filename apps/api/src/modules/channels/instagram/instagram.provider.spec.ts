@@ -1,6 +1,9 @@
 import { AppConfig } from '../../../config/app-config.js';
 import type { Env } from '../../../config/env.js';
-import type { InstanceSettingsService } from '../../instance/instance-settings.service.js';
+import type {
+  InstagramAppSettings,
+  InstanceSettingsService,
+} from '../../instance/instance-settings.service.js';
 import { InstagramAccountChoice, InstagramProvider } from './instagram.provider.js';
 import { InstagramGraphClient } from './instagram-graph.client.js';
 
@@ -13,7 +16,7 @@ const APP = {
 };
 const REDIRECT = 'https://conversa.example.com/api/v1/channels/oauth/instagram/callback';
 
-function provider(app: typeof APP | (typeof APP & { login: 'unified'; configId: string })) {
+function provider(app: InstagramAppSettings) {
   const config = new AppConfig({ META_GRAPH_VERSION: 'v24.0' } as Env);
   const graph = new InstagramGraphClient(config);
   return new InstagramProvider(
@@ -39,7 +42,11 @@ function fetchRoutes(routes: Record<string, unknown>) {
     recordedPaths.push(href);
     const path = graphPathname(href);
     const keys = Object.keys(routeBodies).sort((a, b) => b.length - a.length);
-    const key = keys.find((candidate) => path === candidate);
+    const key = keys.find((candidate) => {
+      const queryAt = candidate.indexOf('?');
+      if (queryAt === -1) return path === candidate;
+      return path === candidate.slice(0, queryAt) && href.includes(candidate.slice(queryAt + 1));
+    });
     const body = key ? routeBodies[key] : {};
     return { ok: true, status: 200, json: async () => body } as Response;
   }) as typeof fetch;
@@ -92,9 +99,7 @@ describe('InstagramProvider.completeAuthorization unified', () => {
         path.startsWith('https://graph.facebook.com/v24.0/oauth/access_token'),
       ),
     ).toBe(true);
-    expect(requestedPaths().filter((path) => path.includes('graph.facebook.com'))).toHaveLength(
-      3,
-    );
+    expect(requestedPaths().filter((path) => path.includes('graph.facebook.com'))).toHaveLength(3);
     const exchange = requestedUrl('/oauth/access_token');
     expect(exchange.searchParams.get('redirect_uri')).toBe(REDIRECT);
     expect(exchange.searchParams.get('client_id')).toBe(APP.appId);
@@ -145,6 +150,47 @@ describe('InstagramProvider.completeAuthorization unified', () => {
     await expect(unifiedApp().completeAuthorization('the-code', REDIRECT)).rejects.toBeInstanceOf(
       InstagramAccountChoice,
     );
+  });
+
+  it('applies the account rule to every page, not only the first', async () => {
+    const next =
+      'https://graph.facebook.com/v24.0/me/assigned_instagram_accounts?fields=id,username&after=page-2';
+    fetchRoutes({
+      '/oauth/access_token': { access_token: 'system-user-token' },
+      '/me': { client_business_id: 'biz-1' },
+      '/me/assigned_instagram_accounts': {
+        data: [{ id: 'ig-1', username: 'shop' }],
+        paging: { next },
+      },
+      '/me/assigned_instagram_accounts?after=page-2': {
+        data: [{ id: 'ig-2', username: 'other' }],
+      },
+    });
+    await expect(unifiedApp().completeAuthorization('the-code', REDIRECT)).rejects.toMatchObject({
+      accounts: [
+        { id: 'ig-1', username: 'shop' },
+        { id: 'ig-2', username: 'other' },
+      ],
+    });
+  });
+
+  it('rejects the connection when assigned accounts run past the page cap', async () => {
+    fetchRoutes({
+      '/oauth/access_token': { access_token: 'system-user-token' },
+      '/me': { client_business_id: 'biz-1' },
+      '/me/assigned_instagram_accounts': {
+        data: [{ id: 'ig-1', username: 'shop' }],
+        paging: {
+          next: 'https://graph.facebook.com/v24.0/me/assigned_instagram_accounts?fields=id,username&after=more',
+        },
+      },
+    });
+    await expect(unifiedApp().completeAuthorization('the-code', REDIRECT)).rejects.toMatchObject({
+      kind: 'rejected',
+    });
+    expect(
+      requestedPaths().filter((path) => path.includes('/me/assigned_instagram_accounts')),
+    ).toHaveLength(10);
   });
 });
 

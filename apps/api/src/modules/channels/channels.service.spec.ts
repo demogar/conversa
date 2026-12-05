@@ -118,7 +118,7 @@ describe('ChannelsService Instagram account choice', () => {
     },
   };
   const provider = {
-    completeAuthorization: jest.fn(),
+    completeAuthorization: jest.fn((): Promise<unknown> => Promise.resolve(undefined)),
     subscribeWebhooks: jest.fn(() => Promise.resolve()),
   };
   const prisma = {

@@ -52,4 +52,28 @@ describe('InstagramSection', () => {
     expect(within(form).getByLabelText(/Configuration id/i)).toBeInTheDocument();
     expect(within(form).getAllByRole('button', { name: 'Save changes' })).toHaveLength(1);
   });
+
+  it('requires a new app secret when the login method changes and does not call the API', async () => {
+    const calls = mockApi({
+      'GET /instance/instagram/status': {
+        sandbox: false,
+        credentials: 'valid',
+        webhookVerifiedAt: null,
+        lastEventAt: null,
+      },
+      'PATCH /instance/settings/instagram': {},
+    });
+    renderWithProviders(<InstagramSection settings={settings()} sandbox={false} />);
+    const form = await screen.findByRole('form', { name: 'Instagram app' });
+
+    await userEvent.click(within(form).getByRole('radio', { name: 'Unified login' }));
+    await userEvent.type(within(form).getByLabelText(/Meta app ID/), '1234567890');
+    await userEvent.type(within(form).getByLabelText(/Configuration id/i), '123456789012345');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save changes' }));
+
+    const secret = within(form).getByLabelText('Meta app secret', { selector: 'input' });
+    expect(secret).toHaveValue('');
+    expect(secret).toHaveAccessibleDescription(/This field is required/);
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
+  });
 });
