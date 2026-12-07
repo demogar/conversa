@@ -8,6 +8,7 @@ import {
   type MediaDto,
   type MessageDto,
 } from '@conversa/shared';
+import { AppConfig } from '../../../config/app-config.js';
 import { safeEqual } from '../../../common/crypto/crypto.service.js';
 import { InstanceSettingsService } from '../../instance/instance-settings.service.js';
 import type {
@@ -26,6 +27,8 @@ import { InstagramGraphClient } from './instagram-graph.client.js';
 import { parseInstagramWebhook } from './instagram-webhook.parser.js';
 
 const AUTHORIZE_URL = 'https://www.instagram.com/oauth/authorize';
+const FACEBOOK_AUTHORIZE_URL = 'https://www.facebook.com/dialog/oauth';
+const FACEBOOK_GRAPH_HOST = 'https://graph.facebook.com';
 const TOKEN_HOST = 'https://api.instagram.com';
 const SCOPES = [
   'instagram_business_basic',
@@ -33,6 +36,8 @@ const SCOPES = [
   'instagram_business_manage_comments',
 ];
 const WEBHOOK_FIELDS = 'comments,messages,messaging_postbacks';
+/** Stop reading assigned accounts after this many Graph pages, instead of connecting a truncated list. */
+const ASSIGNED_ACCOUNT_PAGE_CAP = 10;
 const MEDIA_FIELDS =
   'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,comments_count';
 
@@ -59,6 +64,15 @@ interface GraphConversation {
   updated_time?: string;
   participants?: { data?: Array<{ id: string; username?: string }> };
   messages?: { data?: GraphMessage[] };
+}
+
+export class InstagramAccountChoice {
+  constructor(
+    readonly accounts: Array<{ id: string; username: string }>,
+    readonly accessToken: string,
+    readonly clientBusinessId: string,
+    readonly tokenExpiresAt: Date | null,
+  ) {}
 }
 
 /** The code exchange answers either flat or wrapped in `data`, depending on the app's API version. */
@@ -141,6 +155,7 @@ export class InstagramProvider implements ChannelProvider {
   constructor(
     private readonly graph: InstagramGraphClient,
     private readonly settings: InstanceSettingsService,
+    private readonly config: AppConfig,
   ) {}
 
   isConfigured(): boolean {
@@ -156,9 +171,22 @@ export class InstagramProvider implements ChannelProvider {
   // ---- Connecting ---------------------------------------------------------
 
   authorizationUrl(state: string, redirectUri: string): string {
+    const app = this.app;
+    if (app.login === 'unified') {
+      const url = new URL(FACEBOOK_AUTHORIZE_URL);
+      url.search = new URLSearchParams({
+        client_id: app.appId,
+        config_id: app.configId!,
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        state,
+        prompt: 'login',
+      }).toString();
+      return url.toString();
+    }
     const url = new URL(AUTHORIZE_URL);
     url.search = new URLSearchParams({
-      client_id: this.app.appId,
+      client_id: app.appId,
       redirect_uri: redirectUri,
       response_type: 'code',
       scope: SCOPES.join(','),
@@ -173,18 +201,32 @@ export class InstagramProvider implements ChannelProvider {
     const app = this.settings.instagram;
     if (!app) return 'not_configured';
     try {
-      await this.graph.request({
-        method: 'POST',
-        host: TOKEN_HOST,
-        path: '/oauth/access_token',
-        form: {
-          client_id: app.appId,
-          client_secret: app.appSecret,
-          grant_type: 'authorization_code',
-          redirect_uri: redirectUri,
-          code: PROBE_CODE,
-        },
-      });
+      if (app.login === 'unified') {
+        await this.graph.request({
+          method: 'GET',
+          host: `${FACEBOOK_GRAPH_HOST}/${this.config.env.META_GRAPH_VERSION}`,
+          path: '/oauth/access_token',
+          query: {
+            client_id: app.appId,
+            client_secret: app.appSecret,
+            redirect_uri: redirectUri,
+            code: PROBE_CODE,
+          },
+        });
+      } else {
+        await this.graph.request({
+          method: 'POST',
+          host: TOKEN_HOST,
+          path: '/oauth/access_token',
+          form: {
+            client_id: app.appId,
+            client_secret: app.appSecret,
+            grant_type: 'authorization_code',
+            redirect_uri: redirectUri,
+            code: PROBE_CODE,
+          },
+        });
+      }
       return 'unknown';
     } catch (error) {
       if (!(error instanceof ProviderError) || error.kind === 'transient') return 'unknown';
@@ -193,6 +235,9 @@ export class InstagramProvider implements ChannelProvider {
   }
 
   async completeAuthorization(code: string, redirectUri: string): Promise<ConnectedAccount> {
+    if (this.app.login === 'unified') {
+      return this.completeUnifiedAuthorization(code, redirectUri);
+    }
     const exchanged = await this.graph.request<ShortLivedToken>({
       method: 'POST',
       host: TOKEN_HOST,
@@ -236,10 +281,162 @@ export class InstagramProvider implements ChannelProvider {
       avatarUrl: profile.profile_picture_url ?? null,
       accessToken: long.access_token,
       tokenExpiresAt: long.expires_in ? new Date(Date.now() + long.expires_in * 1000) : null,
+      instagramLogin: 'instagram',
+      clientBusinessId: null,
     };
   }
 
-  async refreshCredentials({ accessToken }: ChannelCredentials): Promise<RefreshedCredentials> {
+  private async completeUnifiedAuthorization(
+    code: string,
+    redirectUri: string,
+  ): Promise<ConnectedAccount> {
+    const host = `${FACEBOOK_GRAPH_HOST}/${this.config.env.META_GRAPH_VERSION}`;
+    const exchanged = await this.graph.request<{ access_token?: string; expires_in?: number }>({
+      method: 'GET',
+      host,
+      path: '/oauth/access_token',
+      query: {
+        client_id: this.app.appId,
+        client_secret: this.app.appSecret,
+        redirect_uri: redirectUri,
+        code,
+      },
+    });
+    const accessToken = exchanged.access_token;
+    if (!accessToken)
+      throw new ProviderError('rejected', 'Instagram returned no access token for the code');
+    const tokenExpiresAt =
+      typeof exchanged.expires_in === 'number'
+        ? new Date(Date.now() + exchanged.expires_in * 1000)
+        : null;
+
+    const me = await this.graph.request<{ client_business_id?: string }>({
+      host,
+      path: '/me',
+      query: { fields: 'client_business_id' },
+      accessToken,
+    });
+    const clientBusinessId = me.client_business_id;
+    if (!clientBusinessId)
+      throw new ProviderError('rejected', 'Meta returned no client business id for the token');
+
+    const accounts = await this.assignedInstagramAccounts(host, accessToken);
+    if (accounts.length === 0)
+      throw new ProviderError('rejected', 'No Instagram account was shared');
+    if (accounts.length > 1)
+      throw new InstagramAccountChoice(accounts, accessToken, clientBusinessId, tokenExpiresAt);
+
+    const account = accounts[0]!;
+    return {
+      externalId: account.id,
+      username: account.username,
+      displayName: null,
+      avatarUrl: null,
+      accessToken,
+      tokenExpiresAt,
+      instagramLogin: 'unified',
+      clientBusinessId,
+    };
+  }
+
+  /** Every page of `/me/assigned_instagram_accounts`, or a rejection when the list does not end. */
+  private async assignedInstagramAccounts(
+    host: string,
+    accessToken: string,
+  ): Promise<Array<{ id: string; username: string }>> {
+    const accounts: Array<{ id: string; username: string }> = [];
+    let request: {
+      host: string;
+      path: string;
+      query: Record<string, string>;
+      accessToken: string;
+    } = {
+      host,
+      path: '/me/assigned_instagram_accounts',
+      query: { fields: 'id,username' },
+      accessToken,
+    };
+    for (let page = 0; page < ASSIGNED_ACCOUNT_PAGE_CAP; page++) {
+      const assigned = await this.graph.request<{
+        data?: Array<{ id?: string; username?: string }>;
+        paging?: { next?: string };
+      }>(request);
+      for (const entry of assigned.data ?? []) {
+        if (
+          typeof entry.id === 'string' &&
+          entry.id.length > 0 &&
+          typeof entry.username === 'string' &&
+          entry.username.length > 0
+        ) {
+          accounts.push({ id: entry.id, username: entry.username });
+        }
+      }
+      const next = assigned.paging?.next;
+      if (!next) return accounts;
+      if (page === ASSIGNED_ACCOUNT_PAGE_CAP - 1) {
+        throw new ProviderError(
+          'rejected',
+          'Meta returned more pages of assigned Instagram accounts than Conversa will read',
+        );
+      }
+      request = this.assignedAccountsPage(next, accessToken);
+    }
+    throw new ProviderError(
+      'rejected',
+      'Meta returned more pages of assigned Instagram accounts than Conversa will read',
+    );
+  }
+
+  /** The next Graph page, with the token kept in the Authorization header. */
+  private assignedAccountsPage(next: string, accessToken: string) {
+    let url: URL;
+    try {
+      url = new URL(next);
+    } catch {
+      throw new ProviderError(
+        'rejected',
+        'Meta returned an unusable page of assigned Instagram accounts',
+      );
+    }
+    if (url.origin !== FACEBOOK_GRAPH_HOST) {
+      throw new ProviderError(
+        'rejected',
+        'Meta returned an unusable page of assigned Instagram accounts',
+      );
+    }
+    const versionPrefix = `/${this.config.env.META_GRAPH_VERSION}`;
+    const path = url.pathname.startsWith(versionPrefix)
+      ? url.pathname.slice(versionPrefix.length)
+      : url.pathname;
+    const query: Record<string, string> = {};
+    for (const [key, value] of url.searchParams) {
+      if (key !== 'access_token') query[key] = value;
+    }
+    return { host: `${FACEBOOK_GRAPH_HOST}${versionPrefix}`, path, query, accessToken };
+  }
+
+  async refreshCredentials(credentials: ChannelCredentials): Promise<RefreshedCredentials> {
+    const { accessToken, instagramLogin } = credentials;
+    if (instagramLogin === 'unified') {
+      const app = this.app;
+      const host = `${FACEBOOK_GRAPH_HOST}/${this.config.env.META_GRAPH_VERSION}`;
+      const result = await this.graph.request<{ access_token: string; expires_in?: number }>({
+        method: 'GET',
+        host,
+        path: '/oauth/access_token',
+        query: {
+          grant_type: 'fb_exchange_token',
+          client_id: app.appId,
+          client_secret: app.appSecret,
+          set_token_expires_in_60_days: 'true',
+          fb_exchange_token: accessToken,
+        },
+      });
+      return {
+        accessToken: result.access_token,
+        tokenExpiresAt: result.expires_in ? new Date(Date.now() + result.expires_in * 1000) : null,
+      };
+    }
     const result = await this.graph.request<{ access_token: string; expires_in?: number }>({
       host: 'https://graph.instagram.com',
       path: '/refresh_access_token',
@@ -256,6 +453,7 @@ export class InstagramProvider implements ChannelProvider {
   async subscribeWebhooks(session: ChannelSession): Promise<void> {
     await this.graph.request({
       method: 'POST',
+      host: this.graph.hostFor(session),
       path: `/${session.externalId}/subscribed_apps`,
       query: { subscribed_fields: WEBHOOK_FIELDS },
       accessToken: session.accessToken,
@@ -316,6 +514,7 @@ export class InstagramProvider implements ChannelProvider {
   async replyToComment(session: ChannelSession, commentId: string, text: string): Promise<void> {
     await this.graph.request({
       method: 'POST',
+      host: this.graph.hostFor(session),
       path: `/${commentId}/replies`,
       body: { message: text.slice(0, LIMITS.publicReplyLength) },
       accessToken: session.accessToken,
@@ -332,6 +531,7 @@ export class InstagramProvider implements ChannelProvider {
         username?: string;
         is_user_follow_business?: boolean;
       }>({
+        host: this.graph.hostFor(session),
         path: `/${encodeURIComponent(userId)}`,
         query: { fields: 'username,is_user_follow_business' },
         accessToken: session.accessToken,
@@ -356,6 +556,7 @@ export class InstagramProvider implements ChannelProvider {
   ) {
     const result = await this.graph.request<{ message_id?: string }>({
       method: 'POST',
+      host: this.graph.hostFor(session),
       path: `/${session.externalId}/messages`,
       body: { recipient, message: toPlatformMessage(message) },
       accessToken: session.accessToken,
@@ -367,6 +568,7 @@ export class InstagramProvider implements ChannelProvider {
 
   async listMedia(session: ChannelSession, limit: number): Promise<MediaDto[]> {
     const page = await this.graph.request<{ data?: GraphMedia[] }>({
+      host: this.graph.hostFor(session),
       path: `/${session.externalId}/media`,
       query: { fields: MEDIA_FIELDS, limit: String(Math.min(Math.max(limit, 1), 100)) },
       accessToken: session.accessToken,
@@ -377,6 +579,7 @@ export class InstagramProvider implements ChannelProvider {
   async getMedia(session: ChannelSession, mediaId: string): Promise<MediaDto | null> {
     try {
       const media = await this.graph.request<GraphMedia>({
+        host: this.graph.hostFor(session),
         path: `/${encodeURIComponent(mediaId)}`,
         query: { fields: MEDIA_FIELDS },
         accessToken: session.accessToken,
@@ -390,6 +593,7 @@ export class InstagramProvider implements ChannelProvider {
 
   async listConversations(session: ChannelSession): Promise<ConversationDto[]> {
     const page = await this.graph.request<{ data?: GraphConversation[] }>({
+      host: this.graph.hostFor(session),
       path: `/${session.externalId}/conversations`,
       query: {
         platform: 'instagram',
@@ -413,6 +617,7 @@ export class InstagramProvider implements ChannelProvider {
 
   async listMessages(session: ChannelSession, conversationId: string): Promise<MessageDto[]> {
     const conversation = await this.graph.request<{ messages?: { data?: GraphMessage[] } }>({
+      host: this.graph.hostFor(session),
       path: `/${encodeURIComponent(conversationId)}`,
       query: { fields: 'messages{id,created_time,from,message}' },
       accessToken: session.accessToken,

@@ -106,6 +106,18 @@ describe('MetaSetupGuide', () => {
     expect(screen.getByText(/shown only until it is saved/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Copy to clipboard' })).toHaveLength(1);
   });
+
+  it('describes Unified login without the Instagram Login product', async () => {
+    renderWithProviders(
+      <MetaSetupGuide urls={urls} verifyToken="verify-token-123" login="unified" />,
+    );
+    expect(screen.queryByText(/API setup with Instagram login/)).not.toBeInTheDocument();
+    expect(screen.getByText(/instagram_manage_messages/)).toBeInTheDocument();
+    expect(screen.getByText(/instagram_basic/)).toBeInTheDocument();
+    expect(screen.queryByText(/instagram_business_basic/)).not.toBeInTheDocument();
+    expect(screen.getByText(/META_GRAPH_VERSION/)).toBeInTheDocument();
+    expect(screen.getByText(/v27\.0/)).toBeInTheDocument();
+  });
 });
 
 describe('metaGuideStartStep', () => {

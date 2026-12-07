@@ -101,6 +101,7 @@ function Wizard({ settings }: { settings: InstanceSettingsDto }) {
                 <MetaSetupGuide
                   urls={settings.instagram.urls}
                   verifyToken={instagram.verifyTokenToPaste}
+                  login={instagram.values.login}
                 />
                 <InstagramFields form={instagram} />
                 <div className="flex flex-wrap justify-end gap-2">

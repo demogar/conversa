@@ -17,6 +17,8 @@ export interface ChannelCredentials {
   accessToken: string;
   /** For platforms whose access tokens are renewed with a separate refresh token. */
   refreshToken?: string | null;
+  instagramLogin?: 'instagram' | 'unified';
+  clientBusinessId?: string | null;
 }
 
 /** Decrypted credentials for one connected account, for the duration of a call. */
@@ -26,6 +28,7 @@ export interface ChannelSession {
   accessToken: string;
   /** The account's handle, for platforms that name message senders by it. */
   username?: string;
+  instagramLogin?: 'instagram' | 'unified';
 }
 
 // ---------------------------------------------------------------------------
@@ -133,6 +136,8 @@ export interface ConnectedAccount {
   accessToken: string;
   refreshToken?: string | null;
   tokenExpiresAt: Date | null;
+  instagramLogin?: 'instagram' | 'unified';
+  clientBusinessId?: string | null;
 }
 
 export interface RefreshedCredentials {

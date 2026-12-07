@@ -1,5 +1,6 @@
 import type { ChannelDto, InstanceDto, MeDto } from '@conversa/shared';
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { mockApi, renderWithProviders } from '@/test/render';
 import { ChannelsScreen } from './channels-screen';
 
@@ -82,6 +83,33 @@ describe('ChannelsScreen', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reconnect account' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Disconnect account' })).not.toBeInTheDocument();
+  });
+
+  it('asks which shared Instagram account to connect', async () => {
+    search = new URLSearchParams('choose=choice-1');
+    const calls = mockApi({
+      'GET /me': me('OWNER'),
+      'GET /instance': instance,
+      'GET /workspaces/w1/channels': [],
+      'GET /workspaces/w1/channels/instagram/choice?id=choice-1': {
+        accounts: [
+          { id: 'ig-1', username: 'shop' },
+          { id: 'ig-2', username: 'other' },
+        ],
+      },
+      'POST /workspaces/w1/channels/instagram/choice': channel,
+    });
+    renderWithProviders(<ChannelsScreen workspaceId="w1" />);
+    expect(await screen.findByRole('radio', { name: 'shop' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'other' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Connect Instagram account' })).toHaveLength(2);
+    await userEvent.click(screen.getByRole('radio', { name: 'other' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use this account' }));
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/workspaces/w1/channels/instagram/choice',
+      body: { id: 'choice-1', externalId: 'ig-2' },
+    });
   });
 
   it('translates the error the connection callback sent back', async () => {

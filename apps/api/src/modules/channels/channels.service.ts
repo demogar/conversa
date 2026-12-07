@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Redis } from 'ioredis';
 import {
   type ChannelDto,
   type ChannelType,
@@ -10,21 +11,41 @@ import { AppConfig } from '../../config/app-config.js';
 import { CryptoService } from '../../common/crypto/crypto.service.js';
 import { AppException } from '../../common/errors/app.exception.js';
 import { PrismaService } from '../../infra/prisma/prisma.service.js';
+import { InjectRedis } from '../../infra/redis/redis.module.js';
 import type { Channel } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
   type ChannelCredentials,
+  type ChannelProvider,
   type ChannelSession,
+  type ConnectedAccount,
   ProviderError,
 } from './provider/channel-provider.js';
+import { InstagramAccountChoice } from './instagram/instagram.provider.js';
 import { ProviderRegistry } from './provider/provider.registry.js';
 
 const STATE_TTL_SECONDS = 10 * 60;
+const CHOICE_TTL_SECONDS = 600;
 
 interface OAuthState {
   w: string;
   u: string;
   t: ChannelType;
+}
+
+interface HeldInstagramChoice {
+  workspaceId: string;
+  userId: string;
+  clientBusinessId: string;
+  accessToken: string;
+  tokenExpiresAt: string | null;
+  accounts: Array<{ id: string; username: string }>;
+}
+
+export type ConnectResult = Channel | { kind: 'choose'; choiceId: string; workspaceId: string };
+
+function instagramChoiceKey(choiceId: string): string {
+  return `instagram-choice:${choiceId}`;
 }
 
 export function toChannelDto(channel: Channel): ChannelDto {
@@ -53,6 +74,7 @@ export class ChannelsService {
     private readonly providers: ProviderRegistry,
     private readonly config: AppConfig,
     private readonly audit: AuditService,
+    @InjectRedis() private readonly redis: Redis,
   ) {}
 
   async list(workspaceId: string): Promise<ChannelDto[]> {
@@ -76,12 +98,13 @@ export class ChannelsService {
 
   /** Decrypted credentials for a call to the platform. */
   session(channel: Channel): ChannelSession {
-    const { accessToken } = this.credentials(channel);
+    const credentials = this.credentials(channel);
     return {
       channelId: channel.id,
       externalId: channel.externalId,
-      accessToken,
+      accessToken: credentials.accessToken,
       username: channel.username,
+      instagramLogin: credentials.instagramLogin ?? 'instagram',
     };
   }
 
@@ -120,7 +143,7 @@ export class ChannelsService {
     code: string,
     rawState: string,
     userId: string,
-  ): Promise<Channel> {
+  ): Promise<ConnectResult> {
     const state = this.crypto.verify<OAuthState & Record<string, unknown>>('oauth-state', rawState);
     if (!state || state.t !== type || state.u !== userId)
       throw new AppException(ErrorCode.TOKEN_INVALID);
@@ -134,14 +157,109 @@ export class ChannelsService {
     try {
       account = await provider.completeAuthorization(code, this.redirectUri(type));
     } catch (error) {
+      if (error instanceof InstagramAccountChoice) {
+        const choiceId = this.crypto.randomToken(16);
+        await this.redis.set(
+          instagramChoiceKey(choiceId),
+          this.crypto.encryptJson({
+            workspaceId: state.w,
+            userId: state.u,
+            clientBusinessId: error.clientBusinessId,
+            accessToken: error.accessToken,
+            tokenExpiresAt: error.tokenExpiresAt?.toISOString() ?? null,
+            accounts: error.accounts,
+          }),
+          'EX',
+          CHOICE_TTL_SECONDS,
+        );
+        return { kind: 'choose' as const, choiceId, workspaceId: state.w };
+      }
       this.logger.warn({ err: error }, 'OAuth exchange failed');
       throw new AppException(ErrorCode.PROVIDER_ERROR);
     }
 
+    const channel = await this.saveAccount(type, state.w, userId, account);
+    return this.finishConnect(provider, type, userId, state.w, account.username, channel);
+  }
+
+  /** Accounts waiting on the admin who started this Unified login, without the token. */
+  async instagramChoice(
+    userId: string,
+    workspaceId: string,
+    choiceId: string,
+  ): Promise<{ accounts: Array<{ id: string; username: string }> }> {
+    const payload = await this.readHeldChoice(userId, workspaceId, choiceId);
+    return {
+      accounts: payload.accounts.map((account) => ({ id: account.id, username: account.username })),
+    };
+  }
+
+  /** Saves the one account the admin picked and drops the pending choice. */
+  async chooseInstagramAccount(
+    userId: string,
+    workspaceId: string,
+    input: { id: string; externalId: string },
+  ): Promise<Channel> {
+    const payload = await this.readHeldChoice(userId, workspaceId, input.id);
+    const account = payload.accounts.find((item) => item.id === input.externalId);
+    if (!account) throw AppException.notFound();
+    const provider = this.providers.getConfigured('INSTAGRAM');
+    const channel = await this.saveAccount('INSTAGRAM', workspaceId, userId, {
+      externalId: account.id,
+      username: account.username,
+      displayName: null,
+      avatarUrl: null,
+      accessToken: payload.accessToken,
+      refreshToken: null,
+      tokenExpiresAt: payload.tokenExpiresAt ? new Date(payload.tokenExpiresAt) : null,
+      instagramLogin: 'unified',
+      clientBusinessId: payload.clientBusinessId,
+    });
+    await this.redis.del(instagramChoiceKey(input.id));
+    return this.finishConnect(
+      provider,
+      'INSTAGRAM',
+      userId,
+      workspaceId,
+      account.username,
+      channel,
+    );
+  }
+
+  private async readHeldChoice(
+    userId: string,
+    workspaceId: string,
+    choiceId: string,
+  ): Promise<HeldInstagramChoice> {
+    const raw = await this.redis.get(instagramChoiceKey(choiceId));
+    if (!raw) throw AppException.notFound();
+    let payload: HeldInstagramChoice;
+    try {
+      payload = this.crypto.decryptJson<HeldInstagramChoice>(raw);
+    } catch {
+      throw AppException.notFound();
+    }
+    if (
+      !payload ||
+      payload.userId !== userId ||
+      payload.workspaceId !== workspaceId ||
+      !Array.isArray(payload.accounts)
+    ) {
+      throw AppException.notFound();
+    }
+    return payload;
+  }
+
+  private async saveAccount(
+    type: ChannelType,
+    workspaceId: string,
+    userId: string,
+    account: ConnectedAccount,
+  ): Promise<Channel> {
     const existing = await this.prisma.channel.findUnique({
       where: { type_externalId: { type, externalId: account.externalId } },
     });
-    if (existing && existing.workspaceId !== state.w) {
+    if (existing && existing.workspaceId !== workspaceId) {
       if (existing.status !== 'DISCONNECTED')
         throw new AppException(ErrorCode.CHANNEL_IN_OTHER_WORKSPACE);
       await this.prisma.channel.delete({ where: { id: existing.id } });
@@ -154,23 +272,34 @@ export class ChannelsService {
       credentials: this.crypto.encryptJson({
         accessToken: account.accessToken,
         refreshToken: account.refreshToken ?? null,
+        instagramLogin: account.instagramLogin ?? 'instagram',
+        clientBusinessId: account.clientBusinessId ?? null,
       } satisfies ChannelCredentials),
       tokenExpiresAt: account.tokenExpiresAt,
       status: 'ACTIVE' as const,
       lastError: null,
     };
-    let channel = await this.prisma.channel.upsert({
+    return this.prisma.channel.upsert({
       where: { type_externalId: { type, externalId: account.externalId } },
       create: {
         ...data,
         type,
         externalId: account.externalId,
-        workspaceId: state.w,
+        workspaceId,
         connectedById: userId,
       },
       update: data,
     });
+  }
 
+  private async finishConnect(
+    provider: ChannelProvider,
+    type: ChannelType,
+    userId: string,
+    workspaceId: string,
+    username: string,
+    channel: Channel,
+  ): Promise<Channel> {
     try {
       await provider.subscribeWebhooks(this.session(channel));
       channel = await this.prisma.channel.update({
@@ -188,10 +317,10 @@ export class ChannelsService {
     await this.audit.record({
       action: 'channel.connected',
       actorId: userId,
-      workspaceId: state.w,
+      workspaceId,
       targetType: 'channel',
       targetId: channel.id,
-      metadata: { type, username: account.username },
+      metadata: { type, username },
     });
     return channel;
   }

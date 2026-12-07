@@ -218,6 +218,90 @@ describe('InstanceSettingsService', () => {
       appId: '1234567890',
       appSecret: 'app-secret',
       verifyToken: 'verify-token-1',
+      login: 'instagram',
+      configId: null,
+    });
+  });
+
+  it('is not configured for Unified login until the configuration id is saved', async () => {
+    const settings = await world().process();
+    await settings.update(
+      'instagram',
+      updateInstagramSettingsSchema.parse({
+        login: 'unified',
+        appId: '1234567890',
+        appSecret: 'abcdef0123456789abcdef0123456789',
+        verifyToken: 'verify-token-1',
+        configId: '123456789012345',
+      }),
+      'admin-1',
+    );
+    expect(settings.instagram).toMatchObject({
+      login: 'unified',
+      appId: '1234567890',
+      configId: '123456789012345',
+    });
+    expect(settings.toDto().instagram.login).toBe('unified');
+    expect(settings.toDto().instagram.configId).toBe('123456789012345');
+    expect(JSON.stringify(settings.toDto())).not.toContain('abcdef0123456789abcdef0123456789');
+  });
+
+  it('rejects a login change that does not include a new app secret', async () => {
+    const settings = await world().process();
+    await settings.update(
+      'instagram',
+      updateInstagramSettingsSchema.parse({
+        appId: '1234567890',
+        appSecret: 'abcdef0123456789abcdef0123456789',
+        verifyToken: 'verify-token-1',
+      }),
+      'admin-1',
+    );
+    await expect(
+      settings.update(
+        'instagram',
+        updateInstagramSettingsSchema.parse({
+          login: 'unified',
+          appId: '2222222222',
+          appSecret: '',
+          verifyToken: '',
+          configId: '123456789012345',
+        }),
+        'admin-1',
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', fields: { appSecret: ['required'] } });
+    expect(settings.instagram).toMatchObject({ login: 'instagram', appId: '1234567890' });
+  });
+
+  it('drops the configuration id when saving Instagram Login', async () => {
+    const settings = await world().process();
+    await settings.update(
+      'instagram',
+      updateInstagramSettingsSchema.parse({
+        login: 'unified',
+        appId: '2222222222',
+        appSecret: 'abcdef0123456789abcdef0123456789',
+        verifyToken: 'verify-token-1',
+        configId: '123456789012345',
+      }),
+      'admin-1',
+    );
+    await settings.update(
+      'instagram',
+      updateInstagramSettingsSchema.parse({
+        login: 'instagram',
+        appId: '1234567890',
+        appSecret: 'fedcba0123456789abcdef0123456789',
+        verifyToken: '',
+        configId: '123456789012345',
+      }),
+      'admin-1',
+    );
+    expect(settings.instagram).toMatchObject({
+      login: 'instagram',
+      appId: '1234567890',
+      configId: null,
+      verifyToken: 'verify-token-1',
     });
   });
 

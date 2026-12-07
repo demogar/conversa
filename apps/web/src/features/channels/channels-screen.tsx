@@ -9,6 +9,8 @@ import {
   Heading,
   PageHeader,
   Panel,
+  Radio,
+  RadioGroup,
   Skeleton,
   SkeletonGroup,
   useToast,
@@ -18,13 +20,66 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Plus, RotateCcw } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef } from 'react';
-import { useChannels, useConnectChannel } from '@/lib/api/hooks/channels';
+import { useEffect, useRef, useState } from 'react';
+import {
+  useChannels,
+  useChooseInstagramAccount,
+  useConnectChannel,
+  useInstagramChoice,
+} from '@/lib/api/hooks/channels';
 import { useCurrentWorkspace, useInstance, useMe } from '@/lib/api/hooks/session';
 import { MetaSetupStatus } from '@/features/admin/meta-setup-status';
 import { keys } from '@/lib/api/keys';
 import { useErrorMessage } from '@/lib/errors';
 import { ChannelCard } from './channel-card';
+
+function InstagramChoicePanel({
+  accounts,
+  pending,
+  onConfirm,
+  onCancel,
+}: {
+  accounts: Array<{ id: string; username: string }>;
+  pending: boolean;
+  onConfirm: (externalId: string) => void;
+  onCancel: () => void;
+}) {
+  const t = useTranslations('channels');
+  const tCommon = useTranslations('common.actions');
+  const [pickedAccountId, setPickedAccountId] = useState<string | null>(null);
+
+  return (
+    <Panel padding="md" className="flex max-w-reading flex-col gap-4">
+      <Heading level={2} visualLevel={4}>
+        {t('chooseAccount.title')}
+      </Heading>
+      <p className="m-0 text-sm text-ink-2">{t('chooseAccount.description')}</p>
+      <RadioGroup
+        label={t('chooseAccount.label')}
+        value={pickedAccountId ?? ''}
+        onValueChange={(value) => setPickedAccountId(String(value))}
+        disabled={pending}
+      >
+        {accounts.map((account) => (
+          <Radio key={account.id} value={account.id} label={account.username} />
+        ))}
+      </RadioGroup>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="primary"
+          disabled={!pickedAccountId}
+          loading={pending}
+          onClick={() => pickedAccountId && onConfirm(pickedAccountId)}
+        >
+          {t('chooseAccount.submit')}
+        </Button>
+        <Button variant="secondary" disabled={pending} onClick={onCancel}>
+          {tCommon('cancel')}
+        </Button>
+      </div>
+    </Panel>
+  );
+}
 
 /** The `?error=` code the OAuth callback sends back, translated; unknown codes read as a generic failure. */
 function useCallbackError(code: string | null): string | null {
@@ -49,6 +104,9 @@ export function ChannelsScreen({ workspaceId }: { workspaceId: string }) {
   const isInstanceAdmin = useMe().data?.user.isInstanceAdmin === true;
   const channels = useChannels(workspaceId);
   const connect = useConnectChannel(workspaceId);
+  const choiceId = params.get('choose');
+  const instagramChoice = useInstagramChoice(workspaceId, choiceId);
+  const chooseInstagram = useChooseInstagramAccount(workspaceId);
 
   const canManage = role !== undefined && ROLE_RANK[role] >= ROLE_RANK.ADMIN;
   const sandbox = instance?.sandbox ?? false;
@@ -71,6 +129,28 @@ export function ChannelsScreen({ workspaceId }: { workspaceId: string }) {
     void queryClient.invalidateQueries({ queryKey: keys.channels(workspaceId) });
     router.replace(pathname);
   }, [connectedId, pathname, queryClient, router, t, toast, workspaceId]);
+
+  const choiceErrorShown = useRef<string | null>(null);
+  useEffect(() => {
+    if (!choiceId || !instagramChoice.isError || choiceErrorShown.current === choiceId) return;
+    choiceErrorShown.current = choiceId;
+    toast.danger({ title: t('connectFailed'), description: errorMessage(instagramChoice.error) });
+    router.replace(pathname);
+  }, [
+    choiceId,
+    errorMessage,
+    instagramChoice.error,
+    instagramChoice.isError,
+    pathname,
+    router,
+    t,
+    toast,
+  ]);
+
+  function finishInstagramConnect() {
+    toast.success({ title: t('connected.title'), description: t('connected.description') });
+    router.replace(pathname);
+  }
 
   const connectButton =
     canManage && configured ? (
@@ -117,6 +197,27 @@ export function ChannelsScreen({ workspaceId }: { workspaceId: string }) {
           <Callout tone="danger" headingLevel={2} title={t('connectFailed')}>
             {errorMessage(connect.error)}
           </Callout>
+        ) : null}
+
+        {chooseInstagram.error ? (
+          <Callout tone="danger" headingLevel={2} title={t('connectFailed')}>
+            {errorMessage(chooseInstagram.error)}
+          </Callout>
+        ) : null}
+
+        {choiceId && instagramChoice.isSuccess ? (
+          <InstagramChoicePanel
+            key={choiceId}
+            accounts={instagramChoice.data.accounts}
+            pending={chooseInstagram.isPending}
+            onCancel={() => router.replace(pathname)}
+            onConfirm={(externalId) =>
+              chooseInstagram.mutate(
+                { id: choiceId, externalId },
+                { onSuccess: () => finishInstagramConnect() },
+              )
+            }
+          />
         ) : null}
 
         {canManage && !configured ? (

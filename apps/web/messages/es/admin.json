@@ -70,10 +70,19 @@
     "off": "Instagram todavía no está configurado. Hasta que lo esté, nadie puede conectar una cuenta de Instagram.",
     "sandboxTitle": "Aquí Instagram es simulado",
     "sandboxDescription": "Esta instalación usa el sandbox de Instagram, así que la app de Meta no se usa. Igual puedes guardarla para cuando se apague el sandbox.",
+    "loginMethod": "Método de inicio de sesión",
+    "loginInstagram": "Instagram Login",
+    "loginUnified": "Inicio de sesión unificado",
     "appId": "ID de la app de Instagram",
     "appIdHint": "Aparece en API setup with Instagram login. No es el App ID que se ve arriba en el panel de Meta, que es el de Facebook.",
+    "metaAppId": "ID de la app de Meta",
+    "metaAppIdHint": "El App ID que se ve arriba en el panel de Meta o en App settings › Basic. Con el inicio de sesión unificado Conversa usa este ID, no un ID de app de Instagram aparte.",
+    "configId": "Id de la configuración",
+    "configIdHint": "El id numérico de la configuración de Facebook Login for Business, en API setup with Unified login.",
     "appSecret": "Clave secreta de la app de Instagram",
     "appSecretHint": "Aparece junto al ID de la app de Instagram. Conversa la usa para comprobar que los webhooks vienen de verdad de Meta.",
+    "metaAppSecret": "Clave secreta de la app de Meta",
+    "metaAppSecretHint": "La clave secreta en App settings › Basic. Conversa la usa para comprobar que los webhooks vienen de verdad de Meta.",
     "verifyToken": "Token de verificación del webhook",
     "verifyTokenHint": "Cualquier texto aleatorio. Pega el mismo valor en el panel de Meta cuando configures los webhooks.",
     "generate": "Generar token",
@@ -211,6 +220,74 @@
         "where": "Conversa › tu espacio de trabajo › Canales",
         "see": "Tus cuentas conectadas y un botón Conectar cuenta de Instagram.",
         "do": "Haz clic en Conectar cuenta de Instagram, inicia sesión con la cuenta evaluadora y acepta los permisos. Luego comenta en una de sus publicaciones desde otra cuenta: el estado de la conexión debería mostrar un evento en menos de un minuto."
+      }
+    },
+    "unified": {
+      "intro": "Nueve pasos en el panel de desarrolladores de Meta para Unified login (Facebook Login for Business). Antes de conectar, configura la variable de entorno META_GRAPH_VERSION en v27.0 o una versión posterior que Meta indique para assigned_instagram_accounts: v24.0 no incluye ese endpoint. La configuración necesita instagram_basic, instagram_manage_messages e instagram_manage_comments; Conversa no envía su propia lista de scopes cuando alguien se conecta.",
+      "permissions": "Agrega estos permisos a la configuración de Facebook Login for Business:",
+      "steps": {
+        "create": {
+          "title": "Crea la app",
+          "where": "developers.facebook.com/apps › Create app",
+          "see": "Un asistente breve que pide nombre de la app, correo de contacto y un portafolio comercial.",
+          "do": "Ponle un nombre a la app (por ejemplo «Conversa»), conéctala al portafolio comercial que posee las cuentas de Instagram que vas a conectar y elige una configuración que use Facebook Login for Business. No estás agregando el caso de uso “Manage messaging & content on Instagram”."
+        },
+        "credentials": {
+          "title": "Copia las credenciales de la app de Meta",
+          "where": "App settings › Basic y API setup with Unified login › tu configuración",
+          "see": "El Meta app ID y la clave secreta en Basic, y el id de configuración numérico en la configuración de Unified login.",
+          "do": "Pega el Meta app ID, la clave secreta de la app de Meta y el id de configuración en el formulario de abajo. Haz clic en Generar token para el token de verificación del webhook y guarda.",
+          "mistake": "Usa el Meta app ID de App settings › Basic, no un ID de app de Instagram de otro producto. Unified login también necesita el id de configuración de API setup with Unified login."
+        },
+        "webhooks": {
+          "title": "Conecta los webhooks",
+          "where": "API setup with Unified login › Configure webhooks",
+          "see": "Un campo Callback URL, un campo Verify token y un botón Verify and save, y después una lista de campos del webhook.",
+          "do": "Pega ambos valores y haz clic en Verify and save.",
+          "mistake": "Guarda el formulario en Conversa antes de hacer clic en Verify and save. Meta llama a Conversa de inmediato con el token, y la comprobación falla si Conversa todavía no lo tiene."
+        },
+        "login": {
+          "title": "Configura Facebook Login for Business",
+          "where": "API setup with Unified login › tu configuración › Facebook Login for Business",
+          "see": "Campos para OAuth redirect URIs, Deauthorize callback URL, Data deletion request URL y los permisos de la configuración.",
+          "do": "Pega las tres direcciones, agrega los permisos que se listan abajo y guarda. Conversa abre https://www.facebook.com/dialog/oauth con client_id, config_id y redirect_uri cuando alguien se conecta; no añade un parámetro scope.",
+          "mistake": "El OAuth redirect URI debe estar en esta configuración de Unified login. Un redirect URI guardado solo en el panel antiguo de Instagram business login se ignora y responde “Invalid redirect_uri”."
+        },
+        "basic": {
+          "title": "Completa la configuración básica",
+          "where": "App settings › Basic",
+          "see": "El nombre visible de la app, el correo de contacto, enlaces legales, ícono y categoría.",
+          "do": "Pega las direcciones de la política de privacidad y los términos. En User data deletion, elige Data deletion callback URL y pega esa dirección. Elige una categoría, sube un ícono de la app y guarda los cambios.",
+          "mistake": "El ícono debe medir 1024 × 1024 píxeles. Sin el ícono, la política de privacidad y los términos, Meta no dejará pasar la app a Live en el paso 8."
+        },
+        "roles": {
+          "title": "Agrega tu cuenta de Instagram como evaluadora",
+          "where": "App roles › Roles › Add people › Instagram Tester",
+          "see": "Un diálogo que pide un nombre de usuario de Instagram.",
+          "do": "Agrega cada cuenta de Instagram que vas a conectar. Después, con la sesión de esa cuenta abierta en Instagram, abre la pestaña de invitaciones de evaluador en Apps y sitios web y acepta la invitación.",
+          "mistake": "Una cuenta que no es Instagram Tester con la invitación aceptada no se puede conectar y aparece “Insufficient developer role”. La invitación cuenta solo cuando la aceptas en Instagram."
+        },
+        "account": {
+          "title": "Prepara la cuenta de Instagram",
+          "where": "App de Instagram › Configuración y actividad",
+          "see": "El tipo de cuenta y la configuración de mensajes.",
+          "do": "Conviértela en cuenta profesional (de empresa o de creador) en Tipo de cuenta y herramientas. Luego abre Mensajes y respuestas a historias › Herramientas conectadas y activa Permitir el acceso a los mensajes.",
+          "mistake": "Si Permitir el acceso a los mensajes está desactivado, los mensajes directos nunca llegan a Conversa y no se pueden enviar respuestas privadas, aunque los comentarios sí lleguen."
+        },
+        "publish": {
+          "title": "Pasa la app a Live",
+          "where": "Publish, en el menú de la izquierda (o el selector App mode arriba en el panel)",
+          "see": "Una lista de lo que Meta todavía necesita antes de que la app pueda estar en Live.",
+          "do": "Corrige lo que marque la lista, normalmente el ícono, la política de privacidad o los términos del paso 5, y publica hasta que App mode diga Live.",
+          "mistake": "Mientras la app está en modo de desarrollo, Meta no envía webhooks reales. Verify and save funciona, pero los comentarios y mensajes nunca llegan a Conversa.",
+          "note": "En el servidor donde corre Conversa, configura META_GRAPH_VERSION en v27.0 o una versión posterior del Graph API que la documentación de Unified login de Meta indique para assigned_instagram_accounts. v24.0 no incluye ese endpoint. Live con acceso estándar alcanza para las cuentas que tienen un rol en la app. Para conectar cuentas de otras personas, la app necesita acceso avanzado mediante App Review: consulta docs/instagram.md."
+        },
+        "connect": {
+          "title": "Conecta la cuenta en Conversa",
+          "where": "Conversa › tu espacio de trabajo › Canales",
+          "see": "Tus cuentas conectadas y un botón Conectar cuenta de Instagram.",
+          "do": "Haz clic en Conectar cuenta de Instagram, completa Facebook Login for Business con la cuenta evaluadora y acepta la configuración. Si Meta devuelve más de una cuenta de Instagram asignada, elige la de este espacio de trabajo. Luego comenta en una de sus publicaciones desde otra cuenta: el estado de la conexión debería mostrar un evento en menos de un minuto."
+        }
       }
     }
   },

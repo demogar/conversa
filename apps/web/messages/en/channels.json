@@ -16,6 +16,12 @@
     "title": "Account connected",
     "description": "What people send it can now start automations."
   },
+  "chooseAccount": {
+    "title": "Which Instagram account?",
+    "description": "Meta assigned more than one Instagram account to this login. Pick the one this workspace should answer for.",
+    "label": "Instagram account",
+    "submit": "Use this account"
+  },
   "connectFailed": "The account was not connected",
   "notConfigured": {
     "title": "No platform is set up on this installation",

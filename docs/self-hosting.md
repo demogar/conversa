@@ -105,10 +105,10 @@ Sign-up mode and Turnstile are [instance settings](#instance-settings).
 
 ### Instagram
 
-| Variable             | Default | Meaning                                                                                                                           |
-| -------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `META_GRAPH_VERSION` | `v24.0` | Graph API version, `vNN.N`.                                                                                                       |
-| `INSTAGRAM_SANDBOX`  | `false` | The simulated Instagram ([sandbox.md](sandbox.md)). **Refused when `NODE_ENV=production`**, so it never runs in the Docker stack. |
+| Variable             | Default | Meaning                                                                                                                                   |
+| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `META_GRAPH_VERSION` | `v24.0` | Graph API version, `vNN.N`. Unified login needs a version that includes `assigned_instagram_accounts` (v27.0 or later as of Meta's docs). |
+| `INSTAGRAM_SANDBOX`  | `false` | The simulated Instagram ([sandbox.md](sandbox.md)). **Refused when `NODE_ENV=production`**, so it never runs in the Docker stack.         |
 
 The Meta app itself (app ID, app secret, verify token) is an [instance setting](#instance-settings).
 
