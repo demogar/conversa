@@ -50,6 +50,7 @@
     "passwords_differ": "The passwords do not match.",
     "invalid_host": "Enter a server name such as smtp.example.com.",
     "invalid_app_id": "Enter the numeric app ID.",
+    "invalid_config_id": "Enter the numeric configuration ID.",
     "invalid_authorization_url": "Paste the whole TikTok account holder authorization URL. It starts with https://www.tiktok.com/v2/auth/authorize.",
     "not_supported_by_channel": "This channel's platform cannot do that. TikTok accounts answer direct messages only."
   }

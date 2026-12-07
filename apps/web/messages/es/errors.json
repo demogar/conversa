@@ -50,6 +50,7 @@
     "passwords_differ": "Las contraseñas no coinciden.",
     "invalid_host": "Escribe un nombre de servidor como smtp.example.com.",
     "invalid_app_id": "Escribe el ID numérico de la app.",
+    "invalid_config_id": "Escribe el ID numérico de la configuración.",
     "invalid_authorization_url": "Pega completa la URL de autorización para titulares de cuentas de TikTok. Empieza con https://www.tiktok.com/v2/auth/authorize.",
     "not_supported_by_channel": "La plataforma de este canal no permite eso. Las cuentas de TikTok solo responden mensajes directos."
   }

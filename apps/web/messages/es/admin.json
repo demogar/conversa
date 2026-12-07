@@ -72,12 +72,12 @@
     "sandboxDescription": "Esta instalación usa el sandbox de Instagram, así que la app de Meta no se usa. Igual puedes guardarla para cuando se apague el sandbox.",
     "loginMethod": "Método de inicio de sesión",
     "loginInstagram": "Instagram Login",
-    "loginUnified": "Unified login",
+    "loginUnified": "Inicio de sesión unificado",
     "appId": "ID de la app de Instagram",
     "appIdHint": "Aparece en API setup with Instagram login. No es el App ID que se ve arriba en el panel de Meta, que es el de Facebook.",
     "metaAppId": "ID de la app de Meta",
-    "metaAppIdHint": "El App ID que se ve arriba en el panel de Meta o en App settings › Basic. Con Unified login Conversa usa este ID, no un ID de app de Instagram aparte.",
-    "configId": "Configuration id",
+    "metaAppIdHint": "El App ID que se ve arriba en el panel de Meta o en App settings › Basic. Con el inicio de sesión unificado Conversa usa este ID, no un ID de app de Instagram aparte.",
+    "configId": "Id de la configuración",
     "configIdHint": "El id numérico de la configuración de Facebook Login for Business, en API setup with Unified login.",
     "appSecret": "Clave secreta de la app de Instagram",
     "appSecretHint": "Aparece junto al ID de la app de Instagram. Conversa la usa para comprobar que los webhooks vienen de verdad de Meta.",
@@ -235,9 +235,9 @@
         "credentials": {
           "title": "Copia las credenciales de la app de Meta",
           "where": "App settings › Basic y API setup with Unified login › tu configuración",
-          "see": "El Meta app ID y la clave secreta en Basic, y el configuration id numérico en la configuración de Unified login.",
-          "do": "Pega el Meta app ID, la clave secreta de la app de Meta y el configuration id en el formulario de abajo. Haz clic en Generar token para el token de verificación del webhook y guarda.",
-          "mistake": "Usa el Meta app ID de App settings › Basic, no un ID de app de Instagram de otro producto. Unified login también necesita el configuration id de API setup with Unified login."
+          "see": "El Meta app ID y la clave secreta en Basic, y el id de configuración numérico en la configuración de Unified login.",
+          "do": "Pega el Meta app ID, la clave secreta de la app de Meta y el id de configuración en el formulario de abajo. Haz clic en Generar token para el token de verificación del webhook y guarda.",
+          "mistake": "Usa el Meta app ID de App settings › Basic, no un ID de app de Instagram de otro producto. Unified login también necesita el id de configuración de API setup with Unified login."
         },
         "webhooks": {
           "title": "Conecta los webhooks",
